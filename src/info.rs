@@ -261,13 +261,72 @@ fn preview_content(
                 .response;
             ui.interact(resp.rect, ui.scope_id().with(("pv", big)), Sense::click())
         }
-        Some(Content::Image { texture, .. }) => {
-            let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+        Some(Content::Image { texture, width, .. }) => {
+            let (rect, resp) = ui.allocate_exact_size(size, if big { Sense::click_and_drag() } else { Sense::click() });
             let tex = texture.resolution_vec2();
             let scale = (rect.width() / tex.x).min(rect.height() / tex.y).min(if big { 2.0 } else { 1.0 });
-            let img = Rect::from_center_size(rect.center(), tex * scale);
             ui.painter().rect_filled(rect, CornerRadius::same(10), p.panel);
-            egui::Image::new((texture.id(), tex)).corner_radius(6).paint_at(ui, img);
+            if !big {
+                let img = Rect::from_center_size(rect.center(), tex * scale);
+                egui::Image::new((texture.id(), tex)).corner_radius(6).paint_at(ui, img);
+                return resp;
+            }
+            // Quick Look: zoom toward the pointer (scroll, pinch, + − 0), drag to move, and
+            // double-click for fit ↔ actual size. Each picture starts fitted.
+            let id = egui::Id::unique(("ql-zoom", path));
+            let (mut zoom, mut pan): (f32, egui::Vec2) = ui.data(|d| d.get_temp(id)).unwrap_or((1.0, egui::Vec2::ZERO));
+            let fit = tex * scale;
+            // "Actual size": the file's own pixels (the texture may be a smaller copy).
+            let actual = (*width as f32).max(tex.x) / fit.x;
+            let old = zoom;
+            if resp.hovered() {
+                let (scroll, pinch) = ui.input(|i| (i.smooth_scroll_delta.y, i.zoom_delta()));
+                zoom *= pinch * (scroll * 0.003).exp();
+            }
+            // Plain keys only: Ctrl with + − 0 scales the whole window.
+            let key = |k| ui.input(|i| !i.modifiers.command && i.key_pressed(k));
+            if key(egui::Key::Plus) || key(egui::Key::Equals) {
+                zoom *= 1.25;
+            }
+            if key(egui::Key::Minus) {
+                zoom /= 1.25;
+            }
+            if key(egui::Key::Num0) {
+                zoom = 1.0;
+            }
+            if resp.double_clicked() {
+                zoom = if zoom > 1.01 { 1.0 } else { actual.max(2.0) };
+            }
+            zoom = zoom.clamp(1.0, actual.max(2.0) * 4.0);
+            if zoom != old {
+                // keep the point under the pointer still (the centre, for the keyboard)
+                let at = resp.hover_pos().unwrap_or(rect.center()) - rect.center();
+                pan = at - (at - pan) * (zoom / old);
+            }
+            pan += resp.drag_delta();
+            let shown = fit * zoom;
+            let room = ((shown - rect.size()) / 2.0).max(egui::Vec2::ZERO);
+            pan = pan.clamp(-room, room);
+            if zoom <= 1.0 {
+                pan = egui::Vec2::ZERO;
+            }
+            ui.data_mut(|d| d.insert_temp(id, (zoom, pan)));
+            let img = Rect::from_center_size(rect.center() + pan, shown);
+            let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+            ui.painter().with_clip_rect(rect).image(texture.id(), img, uv, egui::Color32::WHITE);
+            if zoom > 1.0 {
+                if resp.dragged() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                } else if resp.hovered() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+                }
+                let label = format!("{:.0}%", zoom / actual * 100.0);
+                let at = rect.right_bottom() - vec2(10.0, 10.0);
+                let galley = ui.painter().layout_no_wrap(label, FontId::proportional(12.0), p.text);
+                let bg = Rect::from_min_size(at - galley.size() - vec2(10.0, 6.0), galley.size() + vec2(10.0, 6.0));
+                ui.painter().rect_filled(bg, CornerRadius::same(6), p.card);
+                ui.painter().galley(bg.min + vec2(5.0, 3.0), galley, p.text);
+            }
             resp
         }
         Some(Content::Folder { first, .. }) if !first.is_empty() => {
@@ -348,6 +407,10 @@ pub fn quick_look(ctx: &egui::Context, p: &Pal, preview: &Preview, path: &Path, 
             close = true;
         }
     });
+    // Every opening starts with the picture fitted.
+    if open < 1.0 {
+        ctx.data_mut(|d| d.remove::<(f32, egui::Vec2)>(egui::Id::unique(("ql-zoom", path))));
+    }
     let grow = 0.96 + 0.04 * open;
     let size = vec2((screen.width() * 0.78).min(1100.0), (screen.height() * 0.82).min(820.0)) * grow;
     egui::Area::new(egui::Id::unique("ql")).order(egui::Order::Foreground).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
@@ -380,7 +443,7 @@ pub fn quick_look(ctx: &egui::Context, p: &Pal, preview: &Preview, path: &Path, 
                 }
             }
             if let Some(Content::Image { width: width @ 1.., height, .. }) = preview.content() {
-                line += &format!(" · {width} × {height}");
+                line += &format!(" · {width} × {height} · scroll to zoom, double-click for actual size");
             }
             ui.label(RichText::new(line).color(p.muted));
         });

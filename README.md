@@ -75,14 +75,17 @@ about your files, and you can turn it off in About (F1).
 - **Copy, cut, paste, rename, new folder, properties**, with the keyboard shortcuts you know.
 - **Delete goes to the Trash, always, with Undo.** Tidyfold uses your system's own Trash (the
   freedesktop Trash on Linux, the Trash on macOS, the Recycle Bin on Windows), so you can also
-  restore files from your usual file manager.
-- **Clean:** what's taking up space, in four lists you review with checkboxes:
+  restore files from your usual file manager. On Linux, **Trash** in the sidebar lists what's
+  there, with Restore and Delete forever (always asked first); elsewhere it opens the system's own.
+- **Clean:** what's taking up space, in five lists you review with checkboxes:
   - **Duplicate files**, checked byte for byte. One copy is always kept: Tidyfold guesses the
     original (a plain name over "copy" or "(1)", Pictures over Downloads, then the oldest), and
     "Keep this" picks another.
   - **Large files** over 100 MB.
   - **Old downloads** untouched for 90 days.
   - **Old screenshots** older than 30 days.
+  - **Empty folders** with nothing inside, untouched for 30 days (never your top-level
+    folders like Desktop or Documents).
 
   Only the extra copies of exact duplicates are ticked for you. Everything else is your choice,
   and it all goes to the Trash with Undo.
@@ -122,6 +125,8 @@ last year", "tidy my Downloads") with your own model. See [PLAN.md](PLAN.md) for
 | Shift+↑ ↓, Home, End | Grow the selection, jump to the first or last |
 | Ctrl+1 / Ctrl+2 | Grid / list |
 | Ctrl+Shift+C | Copy the path |
+| Ctrl+N | New window |
+| Quick Look: scroll, + − 0, double-click | Zoom a picture, back to fit, actual size |
 | Drag on empty space | Select with a box (Ctrl adds) |
 
 ## Build

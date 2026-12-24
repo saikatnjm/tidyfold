@@ -18,11 +18,49 @@ pub struct FileRec {
 #[derive(Default)]
 pub struct Index {
     pub files: Vec<FileRec>,
+    /// Folders with nothing at all inside (not even hidden files), below the top level of each
+    /// root: Desktop, Documents and the like are never suggested, even when empty.
+    pub empty_dirs: Vec<FileRec>,
 }
 
 /// Folders never worth walking: caches, build output, version control, app sandboxes.
 const SKIP: &[&str] =
     &["node_modules", "target", "__pycache__", "venv", ".venv", "snap", "AppData", "Library", "$RECYCLE.BIN", "System Volume Information"];
+
+/// A folder holding one of these is a project or an app's data (a code repo, a Python env, a
+/// website, a database, a browser profile): its empty folders are part of how it works, so
+/// none inside it is ever suggested.
+const MARKERS: &[&str] = &[
+    ".git",
+    ".hg",
+    ".svn",
+    ".project",
+    "Cargo.toml",
+    "package.json",
+    "pyproject.toml",
+    "setup.py",
+    "requirements.txt",
+    "manage.py",
+    "pyvenv.cfg",
+    "go.mod",
+    "pom.xml",
+    "build.gradle",
+    "CMakeLists.txt",
+    "Makefile",
+    "Gemfile",
+    "composer.json",
+    "Dockerfile",
+    "docker-compose.yml",
+    "compose.yml",
+    "compose.yaml",
+    "wp-config.php",
+    "PG_VERSION",
+    "prefs.js",
+    "compatibility.ini",
+];
+
+/// Empty folders this many to a parent are a layout (cache shards, mount points), not clutter.
+const LAYOUT: usize = 6;
 
 fn skip_dir(name: &str) -> bool {
     name.starts_with('.') || SKIP.contains(&name)
@@ -31,21 +69,26 @@ fn skip_dir(name: &str) -> bool {
 /// Walks `roots`, counting files into `seen` so the UI can show progress. Stops early when `stop` is set.
 pub fn build(roots: &[PathBuf], seen: &AtomicU64, stop: &AtomicBool) -> Index {
     let mut files = Vec::new();
-    let mut stack: Vec<PathBuf> = roots.to_vec();
-    while let Some(dir) = stack.pop() {
+    let mut empty_dirs = Vec::new();
+    // Each folder carries whether it sits inside a project or app (see MARKERS).
+    let mut stack: Vec<(PathBuf, bool)> = roots.iter().map(|r| (r.clone(), false)).collect();
+    while let Some((dir, inside)) = stack.pop() {
         if stop.load(Ordering::Relaxed) {
             break;
         }
         let Ok(read) = std::fs::read_dir(&dir) else {
             continue;
         };
-        for e in read.flatten() {
+        let entries: Vec<_> = read.flatten().collect();
+        let any = !entries.is_empty();
+        let inside = inside || entries.iter().any(|e| MARKERS.iter().any(|m| e.file_name() == **m));
+        for e in entries {
             let Ok(ft) = e.file_type() else { continue };
             let name = e.file_name();
             let name = name.to_string_lossy();
             if ft.is_dir() {
                 if !skip_dir(&name) {
-                    stack.push(e.path());
+                    stack.push((e.path(), inside));
                 }
             } else if ft.is_file() && !name.starts_with('.') {
                 let Ok(m) = e.metadata() else { continue };
@@ -59,8 +102,20 @@ pub fn build(roots: &[PathBuf], seen: &AtomicU64, stop: &AtomicBool) -> Index {
                 seen.fetch_add(1, Ordering::Relaxed);
             }
         }
+        let top = roots.iter().any(|r| dir == *r || dir.parent() == Some(r.as_path()));
+        if !any && !top && !inside {
+            if let Ok(m) = std::fs::symlink_metadata(&dir) {
+                let modified = m.modified().map(crate::time::unix).unwrap_or(0);
+                empty_dirs.push(FileRec { path: dir, size: 0, modified, kind: Kind::Folder });
+            }
+        }
     }
-    Index { files }
+    let mut per_parent: std::collections::HashMap<PathBuf, usize> = std::collections::HashMap::new();
+    for d in &empty_dirs {
+        *per_parent.entry(d.path.parent().unwrap_or(&d.path).to_path_buf()).or_default() += 1;
+    }
+    empty_dirs.retain(|d| per_parent.get(d.path.parent().unwrap_or(&d.path)).is_some_and(|&n| n < LAYOUT));
+    Index { files, empty_dirs }
 }
 
 impl Index {
@@ -329,6 +384,36 @@ mod tests {
         assert!(sets[0].iter().all(|f| f.path.ends_with("a.bin") || f.path.ends_with("a copy.bin")));
         assert_eq!(sets[1][0].size, 4);
         assert!(idx.duplicates(10, &AtomicBool::new(false)).len() == 1, "min size filters small files");
+        fs::remove_dir_all(d).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn finds_only_truly_empty_folders_below_the_top() {
+        let d = scratch("empties");
+        for sub in [
+            "Top",
+            "Work/old",
+            "Work/notes",
+            "Work/keep",
+            "Code/app/src/static",
+            "Shards/a",
+            "Shards/b",
+            "Shards/c",
+            "Shards/d",
+            "Shards/e",
+            "Shards/f",
+        ] {
+            fs::create_dir_all(d.join(sub)).unwrap();
+        }
+        fs::write(d.join("Work/notes/a.txt"), b"x").unwrap();
+        fs::write(d.join("Work/keep/.hidden"), b"x").unwrap();
+        fs::write(d.join("Code/app/Cargo.toml"), b"x").unwrap();
+        let idx = index_of(&d);
+        let names: Vec<_> = idx.empty_dirs.iter().map(|f| f.path.strip_prefix(&d).unwrap().to_path_buf()).collect();
+        // Top is a top-level folder (like Desktop); keep has a hidden file; notes has a file;
+        // static belongs to a project; the shards are a layout
+        assert_eq!(names, vec![PathBuf::from("Work/old")]);
         fs::remove_dir_all(d).unwrap();
     }
 

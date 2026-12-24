@@ -18,6 +18,7 @@ pub const LARGE: u64 = 100_000_000;
 pub const DUPE_MIN: u64 = 100_000;
 pub const OLD_DOWNLOAD_DAYS: i64 = 90;
 pub const OLD_SHOT_DAYS: i64 = 30;
+pub const EMPTY_DAYS: i64 = 30;
 /// Long lists show this many rows; the rest are still counted and can be picked with "Select all".
 const MAX_ROWS: usize = 400;
 
@@ -27,10 +28,11 @@ pub enum Section {
     Large,
     OldDownloads,
     OldScreenshots,
+    EmptyFolders,
 }
 
 impl Section {
-    const ALL: [Section; 4] = [Section::Duplicates, Section::Large, Section::OldDownloads, Section::OldScreenshots];
+    const ALL: [Section; 5] = [Section::Duplicates, Section::Large, Section::OldDownloads, Section::OldScreenshots, Section::EmptyFolders];
 
     fn title(self) -> &'static str {
         match self {
@@ -38,6 +40,7 @@ impl Section {
             Section::Large => "Large files",
             Section::OldDownloads => "Old downloads",
             Section::OldScreenshots => "Old screenshots",
+            Section::EmptyFolders => "Empty folders",
         }
     }
 
@@ -49,6 +52,7 @@ impl Section {
                 format!("In Downloads, untouched for {OLD_DOWNLOAD_DAYS} days")
             }
             Section::OldScreenshots => format!("Screenshots older than {OLD_SHOT_DAYS} days"),
+            Section::EmptyFolders => format!("Nothing inside, untouched for {EMPTY_DAYS} days. They free no space, just clutter"),
         }
     }
 
@@ -58,6 +62,7 @@ impl Section {
             Section::Large => theme::kind_color(Kind::Video),
             Section::OldDownloads => Color32::from_rgb(0xc9, 0x8a, 0x2e),
             Section::OldScreenshots => theme::kind_color(Kind::Image),
+            Section::EmptyFolders => theme::kind_color(Kind::Folder),
         }
     }
 }
@@ -66,6 +71,7 @@ pub struct Clean {
     large: Vec<FileRec>,
     old_downloads: Vec<FileRec>,
     old_shots: Vec<FileRec>,
+    empty: Vec<FileRec>,
     dupes: Option<Vec<Vec<FileRec>>>,
     dupes_rx: Option<Receiver<Vec<Vec<FileRec>>>>,
     stop: Arc<AtomicBool>,
@@ -94,7 +100,7 @@ impl Clean {
         let (stop2, ctx) = (stop.clone(), ctx.clone());
         // Hashing reads files, so it runs on its own thread, only when Clean is opened.
         std::thread::spawn(move || {
-            let idx = Index { files };
+            let idx = Index { files, ..Default::default() };
             let sets: Vec<Vec<FileRec>> = idx.duplicates(DUPE_MIN, &stop2).into_iter().map(|s| s.into_iter().cloned().collect()).collect();
             let _ = tx.send(sets);
             ctx.request_repaint();
@@ -103,6 +109,11 @@ impl Clean {
             large: owned(idx.large(LARGE)),
             old_downloads: owned(idx.old_in(downloads, OLD_DOWNLOAD_DAYS, now)),
             old_shots: owned(idx.old_screenshots(OLD_SHOT_DAYS, now)),
+            // A folder made this week is probably about to be used.
+            empty: {
+                let keep = protected_dirs();
+                idx.empty_dirs.iter().filter(|d| now - d.modified > EMPTY_DAYS * 86_400 && !keep.contains(&d.path)).cloned().collect()
+            },
             dupes: None,
             dupes_rx: Some(rx),
             stop,
@@ -163,7 +174,13 @@ impl Clean {
             Section::Large => self.large.iter().collect(),
             Section::OldDownloads => self.old_downloads.iter().collect(),
             Section::OldScreenshots => self.old_shots.iter().collect(),
+            Section::EmptyFolders => self.empty.iter().collect(),
         }
+    }
+
+    /// Nothing suggested in any list.
+    pub fn is_empty(&self) -> bool {
+        Section::ALL.iter().all(|&s| self.files(s).is_empty())
     }
 
     /// The most space all suggestions together could free (a file in two lists counts once).
@@ -206,6 +223,7 @@ impl Clean {
         self.large.retain(|f| !hit(f));
         self.old_downloads.retain(|f| !hit(f));
         self.old_shots.retain(|f| !hit(f));
+        self.empty.retain(|f| !hit(f));
         if let Some(sets) = &mut self.dupes {
             for s in sets.iter_mut() {
                 s.retain(|f| !hit(f));
@@ -258,7 +276,7 @@ impl Clean {
                     ui,
                     |ui| {
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new(format!("{} selected", crate::app::count(n, "file"))).strong());
+                            ui.label(RichText::new(format!("{} selected", crate::app::count(n, "item"))).strong());
                             ui.label(RichText::new(format!("· frees {}", time::size(bytes))).color(p.muted));
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 let label = RichText::new("Move to Trash").color(Color32::WHITE).strong();
@@ -267,7 +285,12 @@ impl Clean {
                                     .on_hover_text(if self.ready() { "You can undo this" } else { "Still checking for duplicates…" })
                                     .clicked()
                                 {
-                                    go = Some(self.to_trash().iter().map(|f| f.path.clone()).collect());
+                                    // A folder that was empty at the scan may have files now: only
+                                    // empty ones go (checked here, once, not every frame).
+                                    let still_empty = |f: &&FileRec| {
+                                        f.kind != Kind::Folder || std::fs::read_dir(&f.path).is_ok_and(|mut r| r.next().is_none())
+                                    };
+                                    go = Some(self.to_trash().into_iter().filter(still_empty).map(|f| f.path.clone()).collect());
                                 }
                                 if ui.button("Clear").clicked() {
                                     // Remember these as kept, so a rescan doesn't tick them again.
@@ -288,7 +311,8 @@ impl Clean {
                 format!("Up to {} so far · still checking for duplicates…", time::size(self.reclaimable()))
             } else {
                 match self.reclaimable() {
-                    0 => "All tidy. Nothing to suggest right now.".into(),
+                    0 if self.is_empty() => "All tidy. Nothing to suggest right now.".into(),
+                    0 => "Nothing big to free, just a little clutter to tidy.".into(),
                     b => format!("Up to {} can be freed. Review each list; nothing is deleted for good.", time::size(b)),
                 }
             };
@@ -344,6 +368,8 @@ impl Clean {
                     "Checking…".to_string()
                 } else if count == 0 {
                     "None".into()
+                } else if s == Section::EmptyFolders {
+                    crate::app::count(count, "folder")
                 } else {
                     format!("{} · {}", crate::app::count(count, "file"), time::size(total))
                 };
@@ -505,7 +531,8 @@ impl Clean {
                 keep_clicked = true;
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.add_sized([74.0, 20.0], egui::Label::new(RichText::new(time::size(f.size)).color(p.muted)));
+                let size = if f.kind == Kind::Folder { "Empty".to_string() } else { time::size(f.size) };
+                ui.add_sized([74.0, 20.0], egui::Label::new(RichText::new(size).color(p.muted)));
                 ui.add_sized([96.0, 20.0], egui::Label::new(RichText::new(time::ago(f.modified, now)).color(p.muted)));
                 ui.add(egui::Label::new(RichText::new(folder).color(p.muted).size(12.0)).truncate());
             });
@@ -520,6 +547,30 @@ impl Clean {
 
 /// How full the drive is: used space, the part Clean could free in a lighter shade, and what's
 /// free, with the numbers underneath.
+/// Folders an empty one must never be suggested from, wherever they sit: the system's own
+/// folders (Desktop, Documents… even when moved, or inside OneDrive), the screenshots folder, and
+/// mount points (an unmounted drive's folder is empty, and must stay).
+fn protected_dirs() -> HashSet<PathBuf> {
+    let mut out: HashSet<PathBuf> = crate::places::Std::ALL.iter().map(|s| s.path()).collect();
+    for s in crate::places::Std::ALL {
+        out.insert(s.path().join("Screenshots"));
+    }
+    if let Some(home) = std::env::var_os("USERPROFILE").map(PathBuf::from) {
+        for name in ["Desktop", "Documents", "Pictures", "Music", "Videos"] {
+            out.insert(home.join("OneDrive").join(name));
+        }
+    }
+    for line in std::fs::read_to_string("/etc/fstab").unwrap_or_default().lines() {
+        let mut cols = line.split_whitespace();
+        if let (Some(dev), Some(at)) = (cols.next(), cols.next()) {
+            if !dev.starts_with('#') {
+                out.insert(PathBuf::from(at.replace("\\040", " ")));
+            }
+        }
+    }
+    out
+}
+
 fn storage_bar(ui: &mut egui::Ui, p: &Pal, total: u64, free: u64, can_free: u64) {
     let used = total.saturating_sub(free);
     let can_free = can_free.min(used);
@@ -587,6 +638,7 @@ mod tests {
             large,
             old_downloads: vec![rec("/h/Downloads/a.zip", 5)],
             old_shots: Vec::new(),
+            empty: Vec::new(),
             dupes: Some(dupes),
             dupes_rx: None,
             stop: Arc::new(AtomicBool::new(false)),

@@ -127,6 +127,8 @@ pub enum View {
     Clean,
     /// Installed apps, biggest first.
     Apps,
+    /// What's in the Trash, with Restore and Delete forever (Linux; elsewhere the system's own).
+    Trash,
 }
 
 /// Something asked for while drawing, done once the frame's borrows are over.
@@ -162,6 +164,11 @@ struct RenameMany {
     base: String,
     start: String,
     first: bool,
+    /// Which paths are folders, read once (numbering keeps a folder's name extension-free).
+    dirs: Vec<bool>,
+    /// The last names checked against the disk, and the answer: checked again only when the
+    /// names change, not every frame.
+    checked: Option<(Vec<String>, Option<String>)>,
 }
 
 /// What's being dragged around the window.
@@ -219,6 +226,13 @@ pub struct App {
     apps_rx: Option<Receiver<Vec<crate::apps::AppInfo>>>,
     /// The app whose "Uninstall" dialog is open.
     uninstall: Option<crate::apps::AppInfo>,
+    trash_items: Option<Vec<crate::trash::Item>>,
+    trash_list_rx: Option<Receiver<Vec<crate::trash::Item>>>,
+    /// Items waiting for "Delete forever" to be confirmed.
+    forever: Option<Vec<crate::trash::Item>>,
+    forever_rx: Option<Receiver<Vec<String>>>,
+    /// Look in the Trash again at the next chance (something may have gone in or come out).
+    relist_trash: bool,
     /// The About window is open.
     about: bool,
     update: crate::update::Update,
@@ -285,6 +299,7 @@ impl App {
         let start = match std::env::var("TIDYFOLD_VIEW").ok().as_deref() {
             Some("clean") => View::Clean,
             Some("apps") => View::Apps,
+            Some("trash") => View::Trash,
             Some(v) if v.starts_with("cat:") => {
                 Cat::ALL.into_iter().find(|c| c.label().eq_ignore_ascii_case(&v[4..])).map_or(View::Folder(places::home()), View::Category)
             }
@@ -330,6 +345,11 @@ impl App {
             apps: None,
             apps_rx: None,
             uninstall: None,
+            trash_items: None,
+            trash_list_rx: None,
+            forever: None,
+            forever_rx: None,
+            relist_trash: false,
             toast: None,
             rename: None,
             rename_many: None,
@@ -381,6 +401,9 @@ impl App {
         }
         app.start_index(&cc.egui_ctx);
         app.start_apps(&cc.egui_ctx);
+        if crate::trash::LISTABLE {
+            app.start_trash_list(&cc.egui_ctx); // for the size beside Trash in the sidebar
+        }
         app.check_space(&cc.egui_ctx);
         // At most once a day, and never in screenshot mode.
         if app.shot.is_none() && app.check_updates && crate::time::now() - app.last_check > 86_400 {
@@ -412,7 +435,36 @@ impl App {
             last_check: self.last_check,
         };
         if now != self.saved {
-            now.save();
+            // Other windows save too: start from the file as it is now and change only what
+            // this window changed, so one window never undoes another's pin or view choice.
+            let mut disk = crate::settings::Settings::load();
+            let old = &self.saved;
+            if now.grid != old.grid {
+                disk.grid = now.grid;
+            }
+            if now.sort != old.sort {
+                disk.sort = now.sort;
+            }
+            if now.ascending != old.ascending {
+                disk.ascending = now.ascending;
+            }
+            if now.show_hidden != old.show_hidden {
+                disk.show_hidden = now.show_hidden;
+            }
+            if now.show_info != old.show_info {
+                disk.show_info = now.show_info;
+            }
+            if now.check_updates != old.check_updates {
+                disk.check_updates = now.check_updates;
+            }
+            disk.last_check = disk.last_check.max(now.last_check);
+            disk.favorites.retain(|f| now.favorites.contains(f) || !old.favorites.contains(f));
+            for f in &now.favorites {
+                if !disk.favorites.contains(f) {
+                    disk.favorites.push(f.clone());
+                }
+            }
+            disk.save();
             self.saved = now;
         }
     }
@@ -477,6 +529,16 @@ impl App {
             ctx.request_repaint();
         });
         self.apps_rx = Some(rx);
+    }
+
+    fn start_trash_list(&mut self, ctx: &egui::Context) {
+        let (tx, rx) = channel();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(crate::trash::list());
+            ctx.request_repaint();
+        });
+        self.trash_list_rx = Some(rx);
     }
 
     // ---------- the home index, in the background ----------
@@ -678,10 +740,29 @@ impl App {
         if self.paste_job.is_some() {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
         }
+        // Not while a delete runs: its own relist follows when it ends.
+        if self.relist_trash && crate::trash::LISTABLE && self.trash_list_rx.is_none() && self.forever_rx.is_none() {
+            self.relist_trash = false;
+            self.start_trash_list(ctx);
+        }
+        if let Some(list) = self.trash_list_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            self.trash_list_rx = None;
+            self.trash_items = Some(list);
+        }
+        if let Some(errors) = self.forever_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            self.forever_rx = None;
+            match errors.first() {
+                None => self.say("Deleted for good".into(), false, ctx),
+                Some(e) => self.error = Some(format!("Couldn't delete {} of them: {e}", errors.len())),
+            }
+            self.check_space(ctx);
+            self.start_trash_list(ctx);
+        }
         if let Some(done) = self.trash_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
             self.trash_rx = None;
             self.finish_trash(done);
             self.check_space(ctx);
+            self.relist_trash = true;
             if self.view == View::Apps {
                 self.start_apps(ctx); // a Mac app may have gone to (or failed to go to) the Trash
             }
@@ -786,6 +867,7 @@ impl App {
     /// Reads the current view again (after a change, or when the window comes back into focus).
     /// F5: look again, folder sizes included.
     fn refresh(&mut self) {
+        self.relist_trash = true;
         self.dir_sizes_stop.store(true, Ordering::Relaxed);
         self.dir_sizes_rx = None;
         self.dir_sizes.clear();
@@ -807,7 +889,7 @@ impl App {
                 Some(idx) => idx.files.iter().filter(|f| c.holds(f, &self.downloads, time::now())).map(rec_entry).collect(),
                 None => Vec::new(),
             },
-            View::Clean | View::Apps => Vec::new(),
+            View::Clean | View::Apps | View::Trash => Vec::new(),
         };
         self.selected.retain(|p| p.exists());
         for e in self.items.iter_mut().filter(|e| e.is_dir) {
@@ -893,6 +975,9 @@ impl App {
                 if v == View::Clean && self.clean.is_none() {
                     self.start_clean(ctx);
                 }
+                if v == View::Trash {
+                    self.relist_trash = true;
+                }
                 self.go(v);
             }
             Action::CopyPath => {
@@ -958,7 +1043,10 @@ impl App {
                 let paths: Vec<PathBuf> = self.shown.iter().filter(|e| picked.contains(&e.path)).map(|e| e.path.clone()).collect();
                 if paths.len() > 1 {
                     let base = self.current_dir().map(file_name).unwrap_or_else(|| "File".into());
+                    let dirs = paths.iter().map(|p| p.is_dir()).collect();
                     self.rename_many = Some(RenameMany {
+                        dirs,
+                        checked: None,
                         paths,
                         number: false,
                         find: String::new(),
@@ -990,7 +1078,10 @@ impl App {
                     self.props = Some(Props { paths, size: None, rx: Some(rx) });
                 }
             }
-            Action::Undo => self.undo(ctx),
+            Action::Undo => {
+                self.undo(ctx);
+                self.relist_trash = true;
+            }
             Action::SelectAll => {
                 self.selected = self.shown.iter().map(|e| e.path.clone()).collect();
             }
@@ -1213,6 +1304,7 @@ impl App {
             || self.new_folder.is_some()
             || self.props.is_some()
             || self.uninstall.is_some()
+            || self.forever.is_some()
             || self.about;
         if self.quick {
             ctx.input_mut(|i| {
@@ -1296,6 +1388,13 @@ impl App {
                 self.select_at(self.shown.len().wrapping_sub(1));
             }
             let cmd = egui::Modifiers::COMMAND;
+            if !i.modifiers.shift && i.consume_key(cmd, Key::N) {
+                let here = match &self.view {
+                    View::Folder(f) => f.clone(),
+                    _ => places::home(),
+                };
+                open_window(&here);
+            }
             if i.consume_key(cmd, Key::Num1) {
                 self.grid = true;
             }
@@ -1437,7 +1536,8 @@ impl App {
                 let sub = match (&self.index, &self.clean) {
                     (None, _) => "Looking at your files…".to_string(),
                     (Some(_), Some(c)) if c.ready() => match c.reclaimable() {
-                        0 => "Nothing to clean".into(),
+                        0 if c.is_empty() => "Nothing to clean".into(),
+                        0 => "A little clutter".into(),
                         b => format!("Up to {} to free", time::size(b)),
                     },
                     (Some(_), _) => "Free up space".into(),
@@ -1467,6 +1567,10 @@ impl App {
                                 drop_target(ui, &resp, resp.rect, &fav, p, actions);
                             }
                             resp.context_menu(|ui| {
+                                if !missing && ui.button("Open in new window").clicked() {
+                                    open_window(&fav);
+                                    ui.close();
+                                }
                                 if ui.button("Remove from sidebar").clicked() {
                                     unpin = Some(fav.clone());
                                     ui.close();
@@ -1512,6 +1616,17 @@ impl App {
                     };
                     if side_item(ui, p, self.view == View::Apps, theme::kind_color(Kind::App), "Apps", &apps_right) {
                         actions.push(Action::Go(View::Apps));
+                    }
+                    let trash_right = match &self.trash_items {
+                        Some(t) if !t.is_empty() => time::size(t.iter().map(|i| i.size).sum()),
+                        _ => String::new(),
+                    };
+                    if side_item(ui, p, self.view == View::Trash, p.muted, "Trash", &trash_right) {
+                        if crate::trash::LISTABLE {
+                            actions.push(Action::Go(View::Trash));
+                        } else {
+                            crate::trash::open_system_trash();
+                        }
                     }
                     for (i, c) in Cat::ALL.into_iter().enumerate() {
                         let (n, bytes) = self.cat_stats[i];
@@ -1562,7 +1677,7 @@ impl App {
                             self.show_info = !self.show_info;
                         }
                         if self.view != View::Clean {
-                            let files = self.view != View::Apps;
+                            let files = !matches!(self.view, View::Apps | View::Trash);
                             let (g, tip) = if self.grid { (Glyph::List, "List view") } else { (Glyph::Grid, "Grid view") };
                             if files && tool(ui, p, g, true, tip) {
                                 self.grid = !self.grid;
@@ -1602,6 +1717,7 @@ impl App {
             View::Folder(f) if !self.search_all => format!("Search {}", file_name(f)),
             View::Category(c) if !self.search_all => format!("Search {}", c.label().to_lowercase()),
             View::Apps if !self.search_all => "Search apps".into(),
+            View::Trash if !self.search_all => "Search the Trash".into(),
             _ => "Search all files".into(),
         };
         ui.allocate_ui_with_layout(vec2(330.0, 32.0), Layout::left_to_right(Align::Center), |ui| {
@@ -1739,6 +1855,9 @@ impl App {
             View::Apps => {
                 ui.label(RichText::new("Apps").size(16.0).strong());
             }
+            View::Trash => {
+                ui.label(RichText::new("Trash").size(16.0).strong());
+            }
         }
     }
 
@@ -1772,6 +1891,7 @@ impl App {
                         (View::Clean, _) => String::new(),
                         (View::Apps, Some(a)) => count(a.len(), "app"),
                         (View::Apps, None) => String::new(),
+                        (View::Trash, _) => String::new(),
                         _ => count(n, "item"),
                     };
                     if sel > 0 {
@@ -1891,6 +2011,10 @@ impl App {
         let many = self.selected.len() > 1;
         if !many && ui.button("Open").clicked() {
             actions.push(Action::Open(path.clone()));
+            ui.close();
+        }
+        if !many && path.is_dir() && ui.button("Open in new window").clicked() {
+            open_window(&path);
             ui.close();
         }
         if !many && !path.is_dir() {
@@ -2454,6 +2578,164 @@ impl App {
         }
     }
 
+    fn trash_view(&mut self, ui: &mut egui::Ui, p: &Pal, ctx: &egui::Context) {
+        let mut restore = None;
+        let mut forever = None;
+        // While "Delete forever" waits for an answer or runs, the list stays as it is.
+        let busy = self.forever.is_some() || self.forever_rx.is_some() || self.trash_list_rx.is_some();
+        egui::CentralPanel::default().frame(Frame::new().fill(p.bg).inner_margin(Margin { left: 24, right: 24, top: 8, bottom: 0 })).show(
+            ui,
+            |ui| {
+                let Some(list) = &self.trash_items else {
+                    ui.add_space(40.0);
+                    ui.vertical_centered(|ui| {
+                        ui.spinner();
+                        ui.label(RichText::new("Looking in the Trash…").color(p.muted));
+                    });
+                    return;
+                };
+                let q = self.search.trim().to_lowercase();
+                let shown: Vec<&crate::trash::Item> = list.iter().filter(|t| q.is_empty() || t.name.to_lowercase().contains(&q)).collect();
+                let total: u64 = list.iter().map(|t| t.size).sum();
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.label(RichText::new("Trash").size(22.0));
+                        let line = if list.is_empty() {
+                            "Empty".to_string()
+                        } else {
+                            format!("{} · {} · newest first", count(list.len(), "item"), time::size(total))
+                        };
+                        ui.label(RichText::new(line).color(p.muted));
+                    });
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if !list.is_empty() && ui.add_enabled(!busy, Button::new("Empty Trash…")).clicked() {
+                            forever = Some(list.clone());
+                        }
+                    });
+                });
+                ui.add_space(10.0);
+                if list.is_empty() {
+                    ui.add_space(30.0);
+                    ui.vertical_centered(|ui| ui.label(RichText::new("Nothing in the Trash").color(p.muted)));
+                    return;
+                }
+                if shown.is_empty() {
+                    ui.label(RichText::new("Nothing in the Trash matches your search").color(p.muted));
+                    return;
+                }
+                let rh = 52.0;
+                egui::ScrollArea::vertical().auto_shrink([false, false]).show_rows(ui, rh, shown.len(), |ui, range| {
+                    for item in &shown[range] {
+                        let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), rh), Sense::hover());
+                        let painter = ui.painter_at(rect);
+                        let hot = resp.hovered() || ui.rect_contains_pointer(rect);
+                        if hot {
+                            painter.rect_filled(rect, CornerRadius::same(10), p.hover);
+                        }
+                        let kind = if item.is_dir { Kind::Folder } else { crate::kinds::of(&item.original, false) };
+                        let icon = Rect::from_center_size(pos2(rect.left() + 28.0, rect.center().y), vec2(34.0, 34.0));
+                        icons::paint(&painter, icon, kind, &crate::kinds::ext(&item.original), p);
+                        let x = rect.left() + 58.0;
+                        painter.text(pos2(x, rect.center().y - 9.0), Align2::LEFT_CENTER, &item.name, FontId::proportional(14.5), p.text);
+                        let from = item.original.parent().map(|d| d.display().to_string()).unwrap_or_default();
+                        let when = item.deleted.replacen('T', " ", 1);
+                        let when = when.get(..16).unwrap_or(&when);
+                        painter.text(
+                            pos2(x, rect.center().y + 10.0),
+                            Align2::LEFT_CENTER,
+                            format!("From {from} · deleted {when}"),
+                            FontId::proportional(11.5),
+                            p.muted,
+                        );
+                        painter.text(
+                            pos2(rect.right() - 16.0, rect.center().y),
+                            Align2::RIGHT_CENTER,
+                            time::size(item.size),
+                            FontId::proportional(13.0),
+                            p.muted,
+                        );
+                        if hot {
+                            let mut b = rect;
+                            b.set_right(rect.right() - 100.0);
+                            b.set_left(b.right() - 240.0);
+                            ui.scope_builder(egui::UiBuilder::new().max_rect(b).layout(Layout::right_to_left(Align::Center)), |ui| {
+                                ui.add_enabled_ui(!busy, |ui| {
+                                    if ui.button("Delete forever…").clicked() {
+                                        forever = Some(vec![(*item).clone()]);
+                                    }
+                                    if ui.button("Restore").on_hover_text(format!("Back to {from}")).clicked() {
+                                        restore = Some((*item).clone());
+                                    }
+                                });
+                            });
+                        }
+                    }
+                });
+            },
+        );
+        if let Some(item) = restore {
+            match crate::trash::restore(&item) {
+                Ok(to) => {
+                    if let Some(list) = &mut self.trash_items {
+                        list.retain(|t| t.stored != item.stored);
+                    }
+                    self.say(format!("Restored to {}", to.parent().unwrap_or(&to).display()), false, ctx);
+                    self.check_space(ctx);
+                }
+                Err(e) => {
+                    self.error = Some(e);
+                    self.relist_trash = true;
+                }
+            }
+        }
+        if forever.is_some() {
+            self.forever = forever;
+        }
+    }
+
+    /// The only place anything is deleted for good, so it always asks first.
+    fn forever_dialog(&mut self, ctx: &egui::Context, p: &Pal) {
+        let Some(items) = self.forever.clone() else { return };
+        let mut close = ctx.input(|i| i.key_pressed(Key::Escape));
+        let mut go = false;
+        modal(ctx, "forever", |ui| {
+            let title = match items.as_slice() {
+                [one] => format!("Delete “{}” forever?", one.name),
+                _ => format!("Delete all {} forever?", count(items.len(), "item")),
+            };
+            ui.label(RichText::new(title).size(16.0).strong());
+            ui.add_space(6.0);
+            let size = time::size(items.iter().map(|t| t.size).sum());
+            ui.label(RichText::new(format!("This frees {size} and can't be undone.")).color(p.muted));
+            ui.add_space(12.0);
+            ui.horizontal(|ui| {
+                let label = RichText::new("Delete forever").color(Color32::WHITE).strong();
+                if ui.add(Button::new(label).fill(Color32::from_rgb(0xb4, 0x3c, 0x32))).clicked() {
+                    go = true;
+                }
+                if ui.button("Cancel").clicked() {
+                    close = true;
+                }
+            });
+        });
+        if go {
+            let (tx, rx) = channel();
+            let c = ctx.clone();
+            std::thread::spawn(move || {
+                let errors: Vec<String> = items.iter().filter_map(|t| crate::trash::delete_forever(t).err()).collect();
+                let _ = tx.send(errors);
+                c.request_repaint();
+            });
+            self.forever_rx = Some(rx);
+            if let Some(list) = &mut self.trash_items {
+                list.retain(|t| !self.forever.as_ref().is_some_and(|f| f.iter().any(|x| x.stored == t.stored)));
+            }
+        }
+        if go || close {
+            self.forever = None;
+        }
+    }
+
     fn uninstall_dialog(&mut self, ctx: &egui::Context, p: &Pal) {
         let Some(app) = self.uninstall.clone() else { return };
         let mut close = ctx.input(|i| i.key_pressed(Key::Escape));
@@ -2504,10 +2786,16 @@ impl App {
         } else {
             fsops::Renaming::Replace { find: r.find.clone(), with: r.with.clone() }
         };
-        let dirs: Vec<bool> = r.paths.iter().map(|p| p.is_dir()).collect();
-        let new = fsops::plan_names(&names, &dirs, &how);
+        let new = fsops::plan_names(&names, &r.dirs, &how);
         let changes = names.iter().zip(&new).filter(|(a, b)| a != b).count();
-        let problem = fsops::check_renaming(&r.paths, &new).err();
+        let problem = match &r.checked {
+            Some((names, answer)) if *names == new => answer.clone(),
+            _ => {
+                let answer = fsops::check_renaming(&r.paths, &new).err();
+                r.checked = Some((new.clone(), answer.clone()));
+                answer
+            }
+        };
         let (mut ok, mut cancel) = (false, false);
         modal(ctx, "rename-many", |ui| {
             ui.set_min_width(420.0);
@@ -2915,6 +3203,7 @@ impl eframe::App for App {
         if focused && !self.was_focused {
             self.drives = places::drives();
             self.check_space(&ctx);
+            self.relist_trash = true;
             if matches!(self.view, View::Folder(_)) {
                 self.reload();
             }
@@ -2940,7 +3229,10 @@ impl eframe::App for App {
             _ => None,
         };
         self.preview.want(want.as_deref(), &ctx);
-        if self.show_info && self.view != View::Apps && (self.view != View::Clean || matches!(target, Target::One(_))) {
+        if self.show_info
+            && !matches!(self.view, View::Apps | View::Trash)
+            && (self.view != View::Clean || matches!(target, Target::One(_)))
+        {
             self.info_panel(ui, &p, &target, &mut actions);
         }
         if self.view == View::Clean {
@@ -2977,11 +3269,14 @@ impl eframe::App for App {
             }
         } else if self.view == View::Apps && !(self.search_all && !self.search.trim().is_empty()) {
             self.apps_view(ui, &p, &ctx);
+        } else if self.view == View::Trash && !(self.search_all && !self.search.trim().is_empty()) {
+            self.trash_view(ui, &p, &ctx);
         } else {
             self.files(ui, &p, &mut actions);
         }
         self.dialogs(&ctx, &p);
         self.uninstall_dialog(&ctx, &p);
+        self.forever_dialog(&ctx, &p);
         self.about_dialog(&ctx, &p);
         if !self.quick {
             ctx.animate_bool_with_time(egui::Id::unique("ql-open"), false, 0.0);
@@ -3135,6 +3430,21 @@ fn has_program(name: &str) -> bool {
 const REPO_URL: &str = "https://github.com/saikatnjm/tidyfold";
 const COFFEE_URL: &str = "https://buymeacoffee.com/njmsaikat";
 const SITE_URL: &str = "https://tidyfold.pages.dev";
+
+/// Another Tidyfold window, showing `dir` (each window is its own small process).
+pub fn open_window(dir: &Path) {
+    let Ok(exe) = std::env::current_exe() else { return };
+    // After an update replaced the program, Linux names the running one "… (deleted)": start
+    // the new one at the same place.
+    let exe = match exe.to_str().and_then(|s| s.strip_suffix(" (deleted)")) {
+        Some(s) => PathBuf::from(s),
+        None => exe,
+    };
+    if let Ok(mut child) = std::process::Command::new(exe).arg(dir).stdout(std::process::Stdio::null()).spawn() {
+        // Collect it when it closes, so it doesn't linger as a zombie process.
+        std::thread::spawn(move || child.wait());
+    }
+}
 
 pub fn open_path(path: &Path) {
     #[cfg(target_os = "windows")]
