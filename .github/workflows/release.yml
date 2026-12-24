@@ -26,8 +26,8 @@ jobs:
         include:
           - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, kind: linux }   # glibc 2.35: Ubuntu 22.04+, Debian 12+, Mint 21+
           - { os: windows-latest, target: x86_64-pc-windows-msvc, kind: windows }
-          - { os: macos-latest, target: aarch64-apple-darwin, kind: macos, arch: aarch64 }
-          - { os: macos-latest, target: x86_64-apple-darwin, kind: macos, arch: x64 }   # Intel Macs, cross-built on Apple Silicon
+          - { os: macos-15-intel, target: aarch64-apple-darwin, kind: macos, arch: aarch64 }   # cross-built on Intel: Apple Silicon runners were often not available
+          - { os: macos-15-intel, target: x86_64-apple-darwin, kind: macos, arch: x64 }
     runs-on: ${{ matrix.os }}
     env:
       # Windows: put the C runtime inside the .exe, so it runs without the Visual C++ redistributable
