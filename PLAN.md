@@ -7,15 +7,14 @@ borrows no name, branding, icons or look from any of them.
 
 > Tidyfold is an independent open-source project, not affiliated with or endorsed by Google.
 
-## Where we are (24 December 2026)
+## Where we are (25 December 2026)
 
-Everything below is on `main` and passes its tests, but only v0.1.0 is released: the site already
-describes newer features, so the next release (v0.2.0 suggested) should follow soon.
+Everything below is on `main` and part of v0.2.0.
 
 Built since v0.1.0: Settings screen, Safe folder, faster start, Movies (video player, servers, posters,
 subtitles, Find servers), Photos (timeline, viewer, fixes, look-alikes), a foldable and resizable
 sidebar with drawn icons, right mouse pointers everywhere, 10 landing pages, a blog, a benchmark.
-On the `plan-v0.2` branch: the MCP server (stdio), live updates on Linux, the index saved to disk,
+Also: Tidyfold Movies as an app of its own, the MCP server (stdio), live updates on Linux, the index saved to disk,
 folders and `*`/`?` and `work/ invoice` in search, tabs, the command palette, Replace / Keep both /
 Skip, zip and tar, the space map, app caches, leftover installers, broken shortcuts, and the film
 library (series, Watch later, For you, ratings, Bangla subtitles, 250 MB read-ahead).

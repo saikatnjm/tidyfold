@@ -339,6 +339,7 @@ fn dangling(link: &Path) -> bool {
 }
 
 /// The files right inside `dir` (no deeper), as `build` would list them, and its subfolders.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))] // live updates are Linux only so far
 pub fn read_dir(dir: &Path) -> Option<(Vec<FileRec>, Vec<PathBuf>)> {
     let (mut files, mut dirs) = (Vec::new(), Vec::new());
     for e in std::fs::read_dir(dir).ok()?.flatten() {

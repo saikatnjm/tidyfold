@@ -70,7 +70,7 @@ jobs:
             PAGE=https://tidyfold.pages.dev/movies; NEED=", libmpv2 | libmpv1"; HINT=""
             ABOUT="Films from this computer and your media servers"
             MORE=" Lists the films and series of your own folders and of FTP or web media
-           servers, and plays them with mpv: My list, continue watching, IMDb
+           servers, and plays them with mpv: Watch later, continue watching, IMDb
            ratings, and Bangla and English subtitles."
           fi
           case "${{ matrix.kind }}" in
@@ -150,6 +150,8 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with: { path: src }
       - uses: actions/download-artifact@v4
         with: { pattern: "tidyfold-*", path: dist, merge-multiple: true }
       - run: cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS
@@ -167,6 +169,7 @@ jobs:
               rel = (await github.rest.repos.createRelease({
                 ...context.repo, tag_name: tag, name: `Tidyfold ${tag}`, draft: true,
                 body: [
+                  fs.readFileSync("src/packaging/notes.md", "utf8"),   // what is new: rewrite it for every version
                   "**Download** (or use the buttons on https://tidyfold.pages.dev/install)",
                   "- Windows 10/11: `Tidyfold-windows-x64.exe` (portable: just run it)",
                   "- Mac: `Tidyfold-macos-aarch64.dmg` (Apple Silicon) or `Tidyfold-macos-x64.dmg` (Intel)",

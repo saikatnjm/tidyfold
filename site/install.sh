@@ -97,6 +97,9 @@ else
   cp "$TMP/x/$PROG" "$BIN_DIR/.$PROG.new" || { rm -f "$BIN_DIR/.$PROG.new"; die "Couldn't write to $BIN_DIR (disk full, or no permission?). Nothing was changed."; }
   mv -f "$BIN_DIR/.$PROG.new" "$BIN_DIR/$PROG" || die "Couldn't replace $BIN_DIR/$PROG."
   if [ -f "$TMP/x/$PROG.png" ]; then cp "$TMP/x/$PROG.png" "$ICON_FILE" || true; fi
+  # GNOME keeps its list of icons until this folder's own date changes. Without this the dock and
+  # the app menu show a plain gear until the next login.
+  touch "$SHARE/icons/hicolor" 2>/dev/null || true
   # No MimeType for the films app: an entry in the home folder would quietly become the player for
   # every video. "Open with" still offers it.
   if [ "$PROG" = tidyfold-movies ]; then

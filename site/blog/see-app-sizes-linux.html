@@ -81,7 +81,7 @@ sudo snap remove gimp</code></pre>
 <p>A small app can still sit on gigabytes of data: downloaded game levels, offline maps, chat attachments, containers or virtual machines. None of the commands above counts that. Look in your home folder with a disk analyzer, including hidden folders such as <code>.local/share</code>, <code>.var/app</code> (Flatpak) and <code>snap</code>. Clear data from inside the app where you can, and don't delete a folder until you know which program owns it.</p>
 <h2>Where Tidyfold fits</h2>
 <p><a href="/">Tidyfold</a> is a free, open-source file manager with an <b>Apps</b> view that lists installed apps from system packages, Flatpak and Snap together, biggest first. That saves merging three listings by hand. For each app it shows how to remove it.</p>
-<p>It does not uninstall anything itself, and it lists apps, not every library or kernel, so use <code>dpkg-query</code> for those. It is version 0.1 and unsigned. If the apps turn out to be small and your own files are the problem, its Clean screen can also <a href="/duplicate-file-finder-linux">find duplicate files</a>.</p>
+<p>It does not uninstall anything itself, and it lists apps, not every library or kernel, so use <code>dpkg-query</code> for those. It is version 0.2 and unsigned. If the apps turn out to be small and your own files are the problem, its Clean screen can also <a href="/duplicate-file-finder-linux">find duplicate files</a>.</p>
 <h2>Questions</h2>
 <details><summary>Why don&#x27;t the sizes match what I get back after removing an app?</summary><p>Shared libraries and runtimes may stay, and your personal data for the app is separate from the program.</p></details>
 <details><summary>Is it safe to remove large packages I don&#x27;t recognise?</summary><p>No. Large packages can be kernels, drivers or parts of your desktop. Simulate the removal first and read the list.</p></details>
@@ -106,7 +106,7 @@ sudo snap remove gimp</code></pre>
       <nav aria-label="Comparisons"><h3>Compare</h3><ul><li><a href="/compare">All comparisons</a></li><li><a href="/vs-files-by-google">Files by Google for PC</a></li><li><a href="/vs-ccleaner">CCleaner alternative</a></li><li><a href="/vs-windows-explorer">Explorer alternative</a></li></ul></nav>
       <div><h3>Open source</h3><ul><li><a href="https://github.com/saikatnjm/tidyfold">Source on GitHub</a></li><li><a href="https://buymeacoffee.com/njmsaikat">Buy me a coffee</a></li></ul></div>
     </div>
-    <div class="fine"><span>Tidyfold · MIT license · Version 0.1</span><span>Not affiliated with Google. Files by Google is a trademark of Google LLC.</span></div>
+    <div class="fine"><span>Tidyfold · MIT license · Version 0.2</span><span>Not affiliated with Google. Files by Google is a trademark of Google LLC.</span></div>
   </div>
 </footer>
 </body>
