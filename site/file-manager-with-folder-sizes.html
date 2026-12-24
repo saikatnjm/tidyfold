@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Show folder size in File Explorer, or sort by size</title>
+<meta name="description" content="File Explorer&#x27;s size column skips folders. Here is how to show folder size with built-in tools, and a free file manager that sorts folders by size.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="theme-color" content="#f5f6f2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1a1c18" media="(prefers-color-scheme: dark)">
+<link rel="canonical" href="https://tidyfold.pages.dev/file-manager-with-folder-sizes">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Tidyfold">
+<meta property="og:url" content="https://tidyfold.pages.dev/file-manager-with-folder-sizes">
+<meta property="og:title" content="Show folder size in File Explorer, or sort by size">
+<meta property="og:description" content="File Explorer&#x27;s size column skips folders. Here is how to show folder size with built-in tools, and a free file manager that sorts folders by size.">
+<meta property="og:image" content="https://tidyfold.pages.dev/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Show folder size in File Explorer, or sort by size">
+<meta name="twitter:description" content="File Explorer&#x27;s size column skips folders. Here is how to show folder size with built-in tools, and a free file manager that sorts folders by size.">
+<meta name="twitter:image" content="https://tidyfold.pages.dev/og-image.png">
+<link rel="icon" type="image/svg+xml" href="/icon.svg">
+<script src="/theme.js"></script>
+<link rel="stylesheet" href="/site.css">
+<script src="/signature.js" defer></script>
+<script src="/motion.js" defer></script>
+<script src="/download.js" defer></script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Show folder size in File Explorer (and other ways)", "description": "File Explorer's size column skips folders. Here is how to show folder size with built-in tools, and a free file manager that sorts folders by size.", "url": "https://tidyfold.pages.dev/file-manager-with-folder-sizes", "dateModified": "2026-12-24", "inLanguage": "en"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Tidyfold", "item": "https://tidyfold.pages.dev/"}, {"@type": "ListItem", "position": 2, "name": "Guides and blog", "item": "https://tidyfold.pages.dev/blog/"}, {"@type": "ListItem", "position": 3, "name": "Folder sizes", "item": "https://tidyfold.pages.dev/file-manager-with-folder-sizes"}]}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Can File Explorer show a folder size column?", "acceptedAnswer": {"@type": "Answer", "text": "It shows file sizes, but not folder sizes in that column. Select a folder and press Alt+Enter to see one folder's size."}}, {"@type": "Question", "name": "Does Tidyfold add folder sizes to File Explorer?", "acceptedAnswer": {"@type": "Answer", "text": "No. Tidyfold is a separate file manager and changes nothing in Explorer."}}, {"@type": "Question", "name": "Why does the number differ from another tool?", "acceptedAnswer": {"@type": "Answer", "text": "Tidyfold adds up the sizes of the files inside, which is not the same as the space they take on disk. It also does not follow links."}}]}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="nav">
+  <div class="wrap">
+    <a class="brand" href="/" aria-label="Tidyfold home"><img src="/icon.svg" alt="" width="26" height="26">Tidyfold</a>
+    <nav aria-label="Main">
+      <a class="l" href="/#demo">Demo</a>
+      <a class="l" href="/#clean">Features</a>
+      <a class="l" href="/#next">AI &amp; MCP</a>
+      <a class="l" href="/compare">Compare</a>
+      <a class="l" href="/blog/">Blog</a>
+      <a class="l" href="/#faq">FAQ</a>
+      <a class="l keep" href="/install">Install</a>
+    </nav>
+    <a class="btn" href="https://github.com/saikatnjm/tidyfold"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>GitHub</a>
+  </div>
+</header>
+
+<main id="main" class="page">
+<div class="wrap narrow">
+<p class="crumb"><a href="/">Tidyfold</a> › <a href="/blog/">Guides and blog</a> › Folder sizes</p>
+<h1>Show folder size in File Explorer (and other ways)</h1>
+<p class="lead">File managers often leave the size column blank for folders. Here is how to find which folder is using your space.</p>
+<p>File Explorer can't show folder sizes in its list, but you can check one folder with <b>Alt+Enter</b> (Properties). To compare many folders at once, you need a command or another app.</p>
+
+<h2>Windows: built-in and Microsoft tools</h2>
+<ol><li>Select a folder and press <b>Alt+Enter</b>, which opens <a href="https://support.microsoft.com/en-us/windows/keyboard-shortcuts-in-windows-dcc61a57-8ff0-cffe-9796-cb9706c75eec">Properties</a>.</li><li>Read the size once Windows has finished counting.</li></ol>
+<p>For a whole list, Microsoft's free <a href="https://learn.microsoft.com/en-us/sysinternals/downloads/du">Sysinternals Du</a> prints the size of each folder one level down. Download it, then run this from its folder. It only reads.</p>
+<pre class="cmd"><code>.\du.exe -l 1 $env:USERPROFILE</code></pre>
+
+<h2>Mac: Finder can calculate them</h2>
+<p>Open the folder in Finder, switch to list view, and press <b>Command-J</b> (View → Show View Options). Tick <b>Calculate all sizes</b>. It can take a while on big folders. For a single folder, <b>Command-I</b> (Get Info) shows its size.</p>
+
+<h2>Linux: one command</h2>
+<p><a href="https://man7.org/linux/man-pages/man1/du.1.html">du</a> measures folders and <code>sort -h</code> puts the biggest last. It only reads.</p>
+<pre class="cmd"><code>du -h --max-depth=1 ~ | sort -h</code></pre>
+
+<h2>Tidyfold: folder sizes in every folder</h2>
+<p>Tidyfold is a free file manager for Windows, macOS and Linux. It counts the size of the folders in the folder you're looking at, in the background, and fills them in as it goes.</p>
+<ol><li>Open a folder.</li><li>Switch to list view (<b>Ctrl+2</b>, or <b>Command-2</b> on a Mac).</li><li>Click the <b>Size</b> column header. The first click puts the biggest first.</li></ol>
+<p>Folders are sorted by their counted size, and they stay grouped above the files. While counting is still running, the order updates as sizes arrive. Open the biggest folder and repeat to follow the space down.</p>
+<figure><div class="frame"><img src="/screenshot-folder.png" width="1180" height="760" loading="lazy" alt="Tidyfold's home folder with Pictures selected, and a side panel showing its size, 4.2 MB in 20 files"></div><figcaption>Select a folder and the side panel shows its size and file count.</figcaption></figure>
+<p>The sidebar also shows how full each drive is, and the Size filter in search (<code>size:&gt;100mb</code>) finds big files.</p>
+
+<h2>What to do once you find the big folder</h2>
+<p>A large number doesn't mean the folder is safe to delete. Open it and look first.</p>
+<ul><li><strong>Videos and disk images</strong> you have finished with are usually the quickest wins. Move them to another drive if you might want them again.</li><li><strong>Downloads</strong> often holds old installers and archives that you can fetch again.</li><li><strong>Hidden folders</strong> and anything under <code>AppData</code>, <code>Library</code> or <code>.config</code> belong to your apps. Leave them unless you know what they are.</li><li><strong>Trash and Recycle Bin</strong> still use space until you empty them.</li></ul>
+<p>Deleting is permanent once the Trash is emptied, so check the contents before you empty it. In Tidyfold, <b>Delete</b> moves things to the Trash with Undo, and the Clean screen lists duplicate files, files over 100 MB and downloads untouched for 90 days inside your home folder, so you can review them one by one.</p>
+<p>Hidden files count towards a folder's total in Tidyfold even when they aren't shown. Press <b>Ctrl+H</b> to see them if a folder looks bigger than what you can see inside it.</p>
+
+<h2>Limits, and when to use something else</h2>
+<ul><li>Sizes are the sum of file lengths, so they can differ from "size on disk".</li><li>Folders you aren't allowed to read can't be counted fully.</li><li>Sizes are counted when you visit, so very large folders take a moment.</li><li>There is no treemap or chart. If you want a visual map of a whole disk, use a disk usage analyser.</li><li>It does not add a column to File Explorer or Finder.</li></ul>
+<p>If you only need the size of one folder now and then, Properties or Get Info is enough.</p>
+
+<h2>Installing</h2>
+<p>Tidyfold is about 9 MB. It is version 0.1 and the builds are not signed yet, so Windows and macOS warn you on first run. See the <a href="/install">install steps</a>.</p>
+<h2>Questions</h2>
+<details><summary>Can File Explorer show a folder size column?</summary><p>It shows file sizes, but not folder sizes in that column. Select a folder and press Alt+Enter to see one folder&#x27;s size.</p></details>
+<details><summary>Does Tidyfold add folder sizes to File Explorer?</summary><p>No. Tidyfold is a separate file manager and changes nothing in Explorer.</p></details>
+<details><summary>Why does the number differ from another tool?</summary><p>Tidyfold adds up the sizes of the files inside, which is not the same as the space they take on disk. It also does not follow links.</p></details>
+<h2>Read next</h2>
+<ul class="more"><li><a href="/find-large-files-mac">Find large files on a Mac</a></li><li><a href="/portable-file-manager-windows">Portable file manager for Windows</a></li><li><a href="/vs-windows-explorer">Tidyfold and File Explorer</a></li></ul>
+<div class="cta">
+<img src="/icon.svg" alt="" width="64" height="64">
+<h2>Try Tidyfold</h2>
+<p>Free and open source (MIT). About 9 MB. No account, nothing uploaded.</p>
+<div class="actions"><a class="btn dl" data-dl href="/install#download"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m-5-4 5 5 5-5M5 20h14"/></svg><span data-dl-label>Download Tidyfold</span></a></div>
+<p class="small">Free downloads for Windows, macOS and Linux. <a href="/install">Install steps</a></p>
+</div>
+</div>
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <div class="cols">
+      <div><a class="brand" href="/"><img src="/icon.svg" alt="" width="26" height="26">Tidyfold</a><p>Your files, tidy and findable. A free, open-source file manager with a cleaner built in.</p></div>
+      <nav aria-label="Product"><h3>Product</h3><ul><li><a href="/#demo">Live demo</a></li><li><a href="/#clean">Clean</a></li><li><a href="/#preview">Preview</a></li><li><a href="/#search">Search</a></li><li><a href="/#faq">FAQ</a></li><li><a href="/install">Install</a></li><li><a href="/blog/">Guides and blog</a></li></ul></nav>
+      <nav aria-label="Comparisons"><h3>Compare</h3><ul><li><a href="/compare">All comparisons</a></li><li><a href="/vs-files-by-google">Files by Google for PC</a></li><li><a href="/vs-ccleaner">CCleaner alternative</a></li><li><a href="/vs-windows-explorer">Explorer alternative</a></li></ul></nav>
+      <div><h3>Open source</h3><ul><li><a href="https://github.com/saikatnjm/tidyfold">Source on GitHub</a></li><li><a href="https://buymeacoffee.com/njmsaikat">Buy me a coffee</a></li></ul></div>
+    </div>
+    <div class="fine"><span>Tidyfold · MIT license · Version 0.1</span><span>Not affiliated with Google. Files by Google is a trademark of Google LLC.</span></div>
+  </div>
+</footer>
+</body>
+</html>

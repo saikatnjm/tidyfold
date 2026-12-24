@@ -7,6 +7,30 @@ borrows no name, branding, icons or look from any of them.
 
 > Tidyfold is an independent open-source project, not affiliated with or endorsed by Google.
 
+## Where we are (24 December 2026)
+
+Everything below is on `main` and passes its tests, but only v0.1.0 is released: the site already
+describes newer features, so the next release (v0.2.0 suggested) should follow soon.
+
+Built since v0.1.0: Settings screen, Safe folder, faster start, Movies (video player, servers, posters,
+subtitles, Find servers), Photos (timeline, viewer, fixes, look-alikes), a foldable and resizable
+sidebar with drawn icons, right mouse pointers everywhere, 10 landing pages, a blog, a benchmark.
+
+Next, in order:
+
+1. Try by hand: a real FTP server, sound, RAW and iPhone photos, dragging the sidebar's edge, the
+   mouse pointer's theme on GNOME.
+2. Try live: OMDb ratings and OpenSubtitles subtitles, with real keys.
+3. Run on Windows and macOS (CI checks that it builds and passes its tests there, not how it looks).
+4. README and site: add Movies and Photos, with screenshots; update the size (9.8 MB).
+5. Release v0.2.0 (needs an OK): version in `Cargo.toml`, tag, check the downloads.
+6. After the site is live: verify Search Console and submit the sitemap; Bing Webmaster Tools; IndexNow.
+7. Smaller: play videos in the side preview and Quick Look; play Safe folder videos without a
+   decrypted copy; copy files to and from FTP servers.
+
+Decided: no built-in list of internet providers' servers (many carry films without the rights) and no
+scanning of networks. Albums, tags, import and backup stay in Photoloft.
+
 ## Why it should exist
 
 ### What phone file apps got right
@@ -205,9 +229,70 @@ outside AI app and the built-in one can do exactly the same things, and no more.
 - Dual pane, and a command palette.
 - Favourites (pinned folders), and recent files.
 
+### Movies: video player and media servers (optional; built, not released; `watch.rs` in the code)
+
+Off by default; a switch in Settings turns it on. Without it, videos open in the system's player.
+
+- **Engine:** libmpv, loaded from the system only when a video starts and let go when it closes.
+  Never bundled. If it's missing, Settings and the player show how to add it.
+- **Player:** full controls that fade away, seek bar with the loaded part and a small picture,
+  subtitles and sound tracks with timing and size, speed, loop, chapters, playlist, frame by frame,
+  save a frame, continue where you stopped (with a switch and "Forget all").
+- **Loads ahead** up to 120 seconds or 96 MB, and opens the next video early.
+- **Servers:** type an IP address or name; FTP and web servers that list files are both tried.
+  Files stream and seek without being downloaded first. A link to one video plays at once.
+  Passwords stay in a file only the user can read, and are never written to the watch history.
+- **Posters, IMDb ratings (OMDb) and subtitles (OpenSubtitles):** only with the person's own free
+  keys. Until then no title leaves the computer. Both are credited in the app.
+- **Not built yet:** playing in the side preview and Quick Look; Safe folder videos straight from
+  memory, without a decrypted copy.
+
+### Photos (optional; built, not released)
+
+Off by default; a switch in Settings turns it on. From Photoloft, by the same maker, as a few small
+modules and no new library or database.
+
+- **Timeline:** photos by the month they were taken, from the camera's own date (remembered in a
+  small file). Icons, web pictures and projects' files stay out. All, Photos or Screenshots.
+- **Viewer:** zoom to the last pixel, turn, slideshow, camera details; also opens from any folder.
+- **Fixes:** automatic fix, brighter shadows, black and white, sepia, crop. The original never
+  changes; "Save a copy" writes a new file beside it.
+- **RAW and iPhone photos:** the camera's own preview; HEIC through the system's converter.
+- **Look-alikes:** finds near-copies and suggests the best. Nothing is ticked for you, one of each
+  group always stays, and everything goes to the Trash.
+- **Stays in Photoloft:** albums, tags, Google Photos import and backup, which need its library.
+  A button opens Photoloft, or its page.
+
+### Safe folder (built, in the next release)
+
+A password-protected, encrypted place in the sidebar for private files, like the one phone file
+apps have, but on the desktop and never uploaded.
+
+- **Locked means encrypted.** Contents, names, folder names and thumbnails are all encrypted on
+  disk. Someone who copies the folder sees only how many blobs there are and roughly how big.
+- **Well-known cryptography only, never our own.** The password goes through Argon2id (slow on
+  purpose, so guessing is expensive) to unlock a random key, and that key encrypts each file in
+  chunks with XChaCha20-Poly1305, so a changed or damaged file is detected, not opened. Changing
+  the password re-wraps the key; the files aren't rewritten. The code is `src/vault.rs`, on the
+  RustCrypto crates; it hasn't had an outside security review, and the site must not claim one.
+- **No back door.** A forgotten password can't be reset by anyone. Setup says so plainly and
+  makes a one-time recovery key to print or save; either one opens the folder.
+- **Moving in is careful.** Encrypt, write to disk, read it back and compare, and only then
+  remove the original. A crash half-way leaves the original in place.
+- **What it can't promise, said in the app:** on SSDs and in backups, traces of the original may
+  survive its removal, and the Safe folder can't protect files while it is unlocked on a
+  computer that already has malware.
+- **Looking inside.** Pictures and text preview straight from memory. Opening a file in another
+  app needs a temporary decrypted copy: Tidyfold asks first and removes it on lock.
+- **Locks itself** after 5 minutes without use (adjustable), when Tidyfold closes, and with a
+  Lock button. Wrong passwords wait longer each time.
+- **Kept out of** search, Recent, categories, Clean, the MCP server and AI, always.
+- **Tested:** wrong password, damaged and cut-off files, a crash at every step of
+  moving in and out, failed writes, pieces swapped or cut, and an example in `tests/safe-v1` that every later version
+  must still open.
+
 ### Later, all optional
 
-- Safe folder: an encrypted, password-locked folder (age-style, pure Rust).
 - Share to nearby devices on the same network (no cloud).
 - Network places (SFTP, SMB) as an add-on.
 - Translations.

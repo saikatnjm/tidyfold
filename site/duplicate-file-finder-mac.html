@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Duplicate file finder for Mac, free and open source</title>
+<meta name="description" content="Find duplicate files on a Mac: use Apple Photos for your photo library, a Terminal listing for folders, or Tidyfold, a free open-source finder.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="theme-color" content="#f5f6f2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1a1c18" media="(prefers-color-scheme: dark)">
+<link rel="canonical" href="https://tidyfold.pages.dev/duplicate-file-finder-mac">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Tidyfold">
+<meta property="og:url" content="https://tidyfold.pages.dev/duplicate-file-finder-mac">
+<meta property="og:title" content="Duplicate file finder for Mac, free and open source">
+<meta property="og:description" content="Find duplicate files on a Mac: use Apple Photos for your photo library, a Terminal listing for folders, or Tidyfold, a free open-source finder.">
+<meta property="og:image" content="https://tidyfold.pages.dev/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Duplicate file finder for Mac, free and open source">
+<meta name="twitter:description" content="Find duplicate files on a Mac: use Apple Photos for your photo library, a Terminal listing for folders, or Tidyfold, a free open-source finder.">
+<meta name="twitter:image" content="https://tidyfold.pages.dev/og-image.png">
+<link rel="icon" type="image/svg+xml" href="/icon.svg">
+<script src="/theme.js"></script>
+<link rel="stylesheet" href="/site.css">
+<script src="/signature.js" defer></script>
+<script src="/motion.js" defer></script>
+<script src="/download.js" defer></script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "A free, open-source duplicate file finder for Mac", "description": "Find duplicate files on a Mac: use Apple Photos for your photo library, a Terminal listing for folders, or Tidyfold, a free open-source finder.", "url": "https://tidyfold.pages.dev/duplicate-file-finder-mac", "dateModified": "2026-12-24", "inLanguage": "en"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Tidyfold", "item": "https://tidyfold.pages.dev/"}, {"@type": "ListItem", "position": 2, "name": "Guides and blog", "item": "https://tidyfold.pages.dev/blog/"}, {"@type": "ListItem", "position": 3, "name": "Mac duplicates", "item": "https://tidyfold.pages.dev/duplicate-file-finder-mac"}]}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Is there a built-in duplicate file finder on Mac?", "acceptedAnswer": {"@type": "Answer", "text": "Photos has a Duplicates list for your photo library. For ordinary files in folders, this page uses a Terminal command or a separate app."}}, {"@type": "Question", "name": "Is Tidyfold free for Mac?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. It is MIT-licensed, with no paid tier and no limit on how many files you can move to the Trash."}}, {"@type": "Question", "name": "Can Tidyfold clean my Apple Photos library?", "acceptedAnswer": {"@type": "Answer", "text": "No. Don't trash files from inside the Photos library package with it. Use the Duplicates list in Photos."}}]}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="nav">
+  <div class="wrap">
+    <a class="brand" href="/" aria-label="Tidyfold home"><img src="/icon.svg" alt="" width="26" height="26">Tidyfold</a>
+    <nav aria-label="Main">
+      <a class="l" href="/#demo">Demo</a>
+      <a class="l" href="/#clean">Features</a>
+      <a class="l" href="/#next">AI &amp; MCP</a>
+      <a class="l" href="/compare">Compare</a>
+      <a class="l" href="/blog/">Blog</a>
+      <a class="l" href="/#faq">FAQ</a>
+      <a class="l keep" href="/install">Install</a>
+    </nav>
+    <a class="btn" href="https://github.com/saikatnjm/tidyfold"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>GitHub</a>
+  </div>
+</header>
+
+<main id="main" class="page">
+<div class="wrap narrow">
+<p class="crumb"><a href="/">Tidyfold</a> › <a href="/blog/">Guides and blog</a> › Mac duplicates</p>
+<h1>A free, open-source duplicate file finder for Mac</h1>
+<p class="lead">Start with the built-in Photos tool for your photo library. For ordinary files in folders, you need something else.</p>
+<p>For photos and videos inside the Photos app, you don't need to install anything: Photos can find and merge duplicates. For downloads, documents and other files in Finder folders, you can list identical files in Terminal or use a free app such as Tidyfold.</p>
+<h2>Duplicate photos in Apple Photos</h2>
+<p>From <a href="https://support.apple.com/guide/photos/pht5a3157c1d/mac">Apple's Photos guide</a>:</p>
+<ol>
+<li>Open Photos and click <strong>Duplicates</strong> under Utilities in the sidebar.</li>
+<li>Select the duplicates you want to merge.</li>
+<li>Click the <strong>Merge</strong> button and confirm.</li>
+</ol>
+<p>One photo stays in your library and the others move to Recently Deleted, where you can recover them for 30 days. The list can take a while to appear while Photos analyses a large library.</p>
+<h2>List identical files in Terminal</h2>
+<p>This command only reads and lists. It prints groups of files in Downloads that have the same SHA-256 checksum:</p>
+<pre class="cmd"><code>find ~/Downloads -type f -exec shasum -a 256 {} + | sort | awk '{n[$1]++; g[$1]=g[$1] $0 "\n"} END {for (h in n) if (n[h]&gt;1) print g[h]}'</code></pre>
+<p>Delete the extras yourself in Finder, so they go to the Trash. Change <code>~/Downloads</code> to another folder if you like.</p>
+<p>A checksum match means the contents are the same, even when the names differ. It does not tell you which copy matters. Keep the one that sits where you'd look for it, and be wary of files that belong to an app or a project, because both copies may be needed.</p>
+<h2>Using Tidyfold</h2>
+<p>Tidyfold is a small, open-source file manager with a cleaner built in. Its <strong>Clean</strong> screen has a <strong>Duplicate files</strong> list:</p>
+<ul>
+<li>Files are confirmed identical byte for byte.</li>
+<li>One copy of each set is kept. Names with "copy" or "(1)" lose to plain names, and files in Downloads or Desktop lose to files in proper folders.</li>
+<li>Extra copies are ticked for you. Click a row to preview it, or choose <strong>Keep this</strong> to swap.</li>
+<li><strong>Move to Trash</strong> uses the normal macOS Trash, with Undo. Empty the Trash to get the space back.</li>
+</ul>
+<h2>Limits worth knowing on a Mac</h2>
+<ul>
+<li><strong>The Photos library is not supported.</strong> Later versions skip it, but in version 0.1.0, if a row's folder contains <code>Photos Library.photoslibrary</code>, untick it. Removing files from inside that package can damage your library. Before moving anything, check each ticked path, including after using Select all.</li>
+<li>It searches your home folder only, not external drives.</li>
+<li>It skips the Library folder and hidden folders, and ignores duplicates smaller than 100 KB.</li>
+<li>Only exact copies match. An edited, resized or re-exported photo is a different file.</li>
+<li>If a file is stored only in iCloud, comparing it may require macOS to download it first.</li>
+</ul>
+<h2>When another tool is better</h2>
+<p>If you want look-alike photos, try <a href="https://dupeguru.voltaicideas.net/">dupeGuru</a>, which is free and has a fuzzy picture mode, or <a href="https://github.com/qarmin/czkawka">Czkawka / Krokiet</a>, which compares similar images and videos. Point them at ordinary folders and check results before removing anything.</p>
+<h2>Which approach to choose</h2>
+<div class="scroll" tabindex="0" role="region" aria-label="Which Mac duplicate method to use"><table>
+<thead><tr><th scope="col">Your duplicates are</th><th scope="col">Use</th></tr></thead>
+<tbody>
+<tr><th scope="row">In the Photos library</th><td>Photos, Duplicates</td></tr>
+<tr><th scope="row">A few files in one folder</th><td>The Terminal listing, then Finder</td></tr>
+<tr><th scope="row">Spread across your home folder</th><td>Tidyfold's Clean screen</td></tr>
+<tr><th scope="row">Similar but not identical</th><td>dupeGuru or Czkawka</td></tr>
+</tbody></table></div>
+<h2>Install and first run</h2>
+<p>Pick the Apple Silicon or Intel <code>.dmg</code> on the <a href="/install#macos">install page</a> and drag Tidyfold into Applications. Tidyfold is version 0.1. It is not notarised by Apple, so macOS may block the first launch; the install page shows how to use <strong>Open Anyway</strong> in Privacy &amp; Security. If you'd rather not run an app like that, use Photos and the Terminal listing above.</p>
+<h2>Questions</h2>
+<details><summary>Is there a built-in duplicate file finder on Mac?</summary><p>Photos has a Duplicates list for your photo library. For ordinary files in folders, this page uses a Terminal command or a separate app.</p></details>
+<details><summary>Is Tidyfold free for Mac?</summary><p>Yes. It is MIT-licensed, with no paid tier and no limit on how many files you can move to the Trash.</p></details>
+<details><summary>Can Tidyfold clean my Apple Photos library?</summary><p>No. Don&#x27;t trash files from inside the Photos library package with it. Use the Duplicates list in Photos.</p></details>
+<h2>Read next</h2>
+<ul class="more"><li><a href="/find-large-files-mac">Find large files on your Mac</a></li><li><a href="/blog/is-it-safe-to-delete-duplicate-files">Which copies are safe to delete</a></li><li><a href="/file-manager-like-explorer-for-mac">A file manager like Explorer for Mac</a></li></ul>
+<div class="cta">
+<img src="/icon.svg" alt="" width="64" height="64">
+<h2>Try Tidyfold</h2>
+<p>Free and open source (MIT). About 9 MB. No account, nothing uploaded.</p>
+<div class="actions"><a class="btn dl" data-dl href="/install#download"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m-5-4 5 5 5-5M5 20h14"/></svg><span data-dl-label>Download Tidyfold</span></a></div>
+<p class="small">Free downloads for Windows, macOS and Linux. <a href="/install">Install steps</a></p>
+</div>
+</div>
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <div class="cols">
+      <div><a class="brand" href="/"><img src="/icon.svg" alt="" width="26" height="26">Tidyfold</a><p>Your files, tidy and findable. A free, open-source file manager with a cleaner built in.</p></div>
+      <nav aria-label="Product"><h3>Product</h3><ul><li><a href="/#demo">Live demo</a></li><li><a href="/#clean">Clean</a></li><li><a href="/#preview">Preview</a></li><li><a href="/#search">Search</a></li><li><a href="/#faq">FAQ</a></li><li><a href="/install">Install</a></li><li><a href="/blog/">Guides and blog</a></li></ul></nav>
+      <nav aria-label="Comparisons"><h3>Compare</h3><ul><li><a href="/compare">All comparisons</a></li><li><a href="/vs-files-by-google">Files by Google for PC</a></li><li><a href="/vs-ccleaner">CCleaner alternative</a></li><li><a href="/vs-windows-explorer">Explorer alternative</a></li></ul></nav>
+      <div><h3>Open source</h3><ul><li><a href="https://github.com/saikatnjm/tidyfold">Source on GitHub</a></li><li><a href="https://buymeacoffee.com/njmsaikat">Buy me a coffee</a></li></ul></div>
+    </div>
+    <div class="fine"><span>Tidyfold · MIT license · Version 0.1</span><span>Not affiliated with Google. Files by Google is a trademark of Google LLC.</span></div>
+  </div>
+</footer>
+</body>
+</html>

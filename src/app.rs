@@ -1,7 +1,7 @@
 //! The window: sidebar of places and categories, a folder or category view, and the Clean screen.
 use crate::clean::Clean;
 use crate::fsops::{self, Entry, Sort};
-use crate::icons::{self, Glyph};
+use crate::icons::{self, Glyph, Mark};
 use crate::index::{self, FileRec, Index};
 use crate::info::{self, Ask, Target};
 use crate::kinds::{self, Kind};
@@ -35,6 +35,19 @@ pub enum Cat {
 }
 
 impl Cat {
+    fn mark(self) -> Mark {
+        match self {
+            Cat::Recent => Mark::Clock,
+            Cat::Images => Mark::Picture,
+            Cat::Screenshots => Mark::Screenshot,
+            Cat::Videos => Mark::Film,
+            Cat::Audio => Mark::Music,
+            Cat::Documents => Mark::Document,
+            Cat::Downloads => Mark::Download,
+            Cat::Apps => Mark::Box,
+        }
+    }
+
     pub const ALL: [Cat; 8] =
         [Cat::Recent, Cat::Images, Cat::Screenshots, Cat::Videos, Cat::Audio, Cat::Documents, Cat::Downloads, Cat::Apps];
 
@@ -127,6 +140,12 @@ pub enum View {
     Clean,
     /// Installed apps, biggest first.
     Apps,
+    /// Private files, encrypted (see `vault`).
+    Safe,
+    /// Videos here and on servers, with the optional player (see `watch`).
+    Watch,
+    /// Photos by month, with the optional viewer (see `photos`).
+    Photos,
     /// What's in the Trash, with Restore and Delete forever (Linux; elsewhere the system's own).
     Trash,
 }
@@ -152,6 +171,8 @@ enum Action {
     Drop(PathBuf, Vec<PathBuf>, bool),
     /// Rename the picked items together.
     RenameMany,
+    /// Encrypt these and move them into the Safe folder.
+    ToSafe(Vec<PathBuf>),
 }
 
 /// The "Rename N items" dialog.
@@ -211,6 +232,13 @@ pub struct App {
     /// The running Trash job is Undo taking back a paste, so it isn't undoable itself.
     trash_is_undo: bool,
     paste_job: Option<PasteJob>,
+    cinema: crate::player::Cinema,
+    watch: crate::watch::Watch,
+    photos: crate::photos::Photos,
+    /// Photos on their way to the Trash, once the batch before them is done.
+    trash_next: Vec<PathBuf>,
+    /// The player was switched on without mpv on this computer.
+    mpv_missing: bool,
     /// For background work started outside `update` to wake the window.
     ctx: Option<egui::Context>,
     /// Sizes of the folders inside the folder you're in, counted in the background.
@@ -233,8 +261,20 @@ pub struct App {
     forever_rx: Option<Receiver<Vec<String>>>,
     /// Look in the Trash again at the next chance (something may have gone in or come out).
     relist_trash: bool,
+    safe: crate::safe_ui::SafeView,
     /// The About window is open.
     about: bool,
+    /// Counts places opened, so each one fades in once.
+    visit: u64,
+    /// The Settings window is open.
+    settings_open: bool,
+    settings_tab: u8,
+    /// The "Under the hood" window is open.
+    hood_open: bool,
+    probe: crate::hood::Probe,
+    prefs: crate::settings::Prefs,
+    /// egui's own animation length, to bring back when animations are turned on again.
+    anim_time: f32,
     update: crate::update::Update,
     update_rx: Option<Receiver<UpdateNews>>,
     /// "Later" was pressed: no bar until the next start.
@@ -254,10 +294,23 @@ pub struct App {
     item_rects: Vec<(usize, Rect)>,
     new_folder: Option<(String, bool)>,
     location: Option<String>,
+    /// The path box just opened: give it the keyboard once (asking every frame would keep it
+    /// from ever losing focus, so a click elsewhere couldn't close it).
+    location_fresh: bool,
+    /// A sort chosen while searching Everywhere: results then follow it instead of best match.
+    search_sorted: bool,
+    /// Look at the installed apps again at the next chance.
+    rescan_apps: bool,
     props: Option<Props>,
     preview: Preview,
     thumbs: Thumbs,
     show_info: bool,
+    show_side: bool,
+    side_width: u16,
+    /// The sidebar's folded sections (`settings::SECTIONS`).
+    folded: u8,
+    /// Goes up when the width is reset, so that egui forgets the old one.
+    side_reset: u32,
     quick: bool,
     dialog_error: Option<String>,
     index: Option<Index>,
@@ -290,16 +343,25 @@ pub struct App {
 
 impl App {
     pub fn new(cc: &eframe::CreationContext) -> Self {
+        let _ = WINDOW.set(cc.egui_ctx.clone());
         theme::apply(&cc.egui_ctx);
         match std::env::var("TIDYFOLD_THEME").ok().as_deref() {
             Some("light") => cc.egui_ctx.options_mut(|o| o.theme_preference = egui::ThemePreference::Light),
             Some("dark") => cc.egui_ctx.options_mut(|o| o.theme_preference = egui::ThemePreference::Dark),
             _ => {}
         }
+        let saved = crate::settings::Settings::load();
+        let home_or_last = || match &saved.last_folder {
+            Some(f) if saved.prefs.start_last && f.is_dir() => f.clone(),
+            _ => places::home(),
+        };
         let start = match std::env::var("TIDYFOLD_VIEW").ok().as_deref() {
             Some("clean") => View::Clean,
             Some("apps") => View::Apps,
             Some("trash") => View::Trash,
+            Some("safe") => View::Safe,
+            Some("watch") => View::Watch,
+            Some("photos") => View::Photos,
             Some(v) if v.starts_with("cat:") => {
                 Cat::ALL.into_iter().find(|c| c.label().eq_ignore_ascii_case(&v[4..])).map_or(View::Folder(places::home()), View::Category)
             }
@@ -307,14 +369,13 @@ impl App {
             _ => std::env::args()
                 .nth(1)
                 .filter(|a| Path::new(a).is_dir())
-                .map_or(View::Folder(places::home()), |a| View::Folder(PathBuf::from(a))),
+                .map_or_else(|| View::Folder(home_or_last()), |a| View::Folder(PathBuf::from(a))),
         };
         // `tidyfold .` must become a real path, or Up, thumbnails and Undo get lost.
         let start = match start {
             View::Folder(p) => View::Folder(std::path::absolute(&p).unwrap_or(p)),
             v => v,
         };
-        let saved = crate::settings::Settings::load();
         let mut app = App {
             view: start.clone(),
             back: Vec::new(),
@@ -350,6 +411,7 @@ impl App {
             forever: None,
             forever_rx: None,
             relist_trash: false,
+            safe: crate::safe_ui::SafeView::new(crate::vault::dir()),
             toast: None,
             rename: None,
             rename_many: None,
@@ -357,6 +419,13 @@ impl App {
             band: None,
             // TIDYFOLD_ABOUT opens it, for screenshots.
             about: std::env::var_os("TIDYFOLD_ABOUT").is_some(),
+            visit: 0,
+            settings_open: std::env::var_os("TIDYFOLD_SETTINGS").is_some(),
+            settings_tab: std::env::var("TIDYFOLD_SETTINGS").ok().and_then(|t| t.parse().ok()).unwrap_or(0),
+            hood_open: std::env::var_os("TIDYFOLD_HOOD").is_some(),
+            probe: crate::hood::Probe::default(),
+            prefs: saved.prefs.clone(),
+            anim_time: cc.egui_ctx.global_style().animation_time,
             // TIDYFOLD_UPDATE=0.2.0 shows the bar, for screenshots.
             update: std::env::var("TIDYFOLD_UPDATE").map_or(crate::update::Update::None, crate::update::Update::Available),
             update_rx: None,
@@ -368,10 +437,17 @@ impl App {
             item_rects: Vec::new(),
             new_folder: None,
             location: None,
+            location_fresh: false,
+            search_sorted: false,
+            rescan_apps: false,
             props: None,
             preview: Preview::default(),
             thumbs: Thumbs::default(),
             show_info: saved.show_info,
+            show_side: saved.show_side,
+            side_width: saved.side_width,
+            folded: saved.folded,
+            side_reset: 0,
             quick: false,
             dialog_error: None,
             index: None,
@@ -385,6 +461,11 @@ impl App {
             drives: places::drives(),
             downloads: Std::Downloads.path(),
             was_focused: true,
+            mpv_missing: false,
+            trash_next: Vec::new(),
+            photos: crate::photos::Photos::new(crate::vault::dir().with_file_name("photo-dates")),
+            watch: crate::watch::Watch::new(crate::vault::dir().with_file_name("watch")),
+            cinema: crate::player::Cinema::new(cc, Some(crate::vault::dir().with_file_name("watched.txt"))),
             shot: std::env::var_os("TIDYFOLD_SHOT").map(PathBuf::from),
             frame: 0,
             favorites: saved.favorites.clone(),
@@ -398,7 +479,10 @@ impl App {
         if app.shot.is_some() {
             app.grid = std::env::var("TIDYFOLD_LIST").is_err();
             app.show_info = std::env::var("TIDYFOLD_NO_INFO").is_err();
+            let side = std::env::var("TIDYFOLD_SIDE").ok().and_then(|v| v.parse().ok()).unwrap_or(app.side_width);
+            (app.show_side, app.side_width) = (side > 0, side);
         }
+        app.apply_prefs(&cc.egui_ctx);
         app.start_index(&cc.egui_ctx);
         app.start_apps(&cc.egui_ctx);
         if crate::trash::LISTABLE {
@@ -410,6 +494,9 @@ impl App {
             app.check_for_update(&cc.egui_ctx, false);
         }
         app.load(start);
+        if let Some(f) = std::env::var_os("TIDYFOLD_PLAY") {
+            app.watch(&cc.egui_ctx, Path::new(&f));
+        }
         // Screenshots of search: an Everywhere query to show once the index is in.
         if let Ok(q) = std::env::var("TIDYFOLD_SEARCH") {
             app.search = q;
@@ -430,11 +517,20 @@ impl App {
             ascending: self.ascending,
             show_hidden: self.show_hidden,
             show_info: self.show_info,
+            show_side: self.show_side,
+            side_width: self.side_width,
+            folded: self.folded,
             favorites: self.favorites.clone(),
             check_updates: self.check_updates,
             last_check: self.last_check,
+            last_folder: match &self.view {
+                View::Folder(f) => Some(f.clone()),
+                _ => self.saved.last_folder.clone(),
+            },
+            prefs: self.prefs.clone(),
         };
-        if now != self.saved {
+        // The picture may be taken already: still never save what the environment chose.
+        if now != self.saved && std::env::var_os("TIDYFOLD_SHOT").is_none() {
             // Other windows save too: start from the file as it is now and change only what
             // this window changed, so one window never undoes another's pin or view choice.
             let mut disk = crate::settings::Settings::load();
@@ -454,10 +550,25 @@ impl App {
             if now.show_info != old.show_info {
                 disk.show_info = now.show_info;
             }
+            if now.show_side != old.show_side {
+                disk.show_side = now.show_side;
+            }
+            if now.side_width != old.side_width {
+                disk.side_width = now.side_width;
+            }
+            if now.folded != old.folded {
+                disk.folded = now.folded;
+            }
             if now.check_updates != old.check_updates {
                 disk.check_updates = now.check_updates;
             }
             disk.last_check = disk.last_check.max(now.last_check);
+            if now.prefs != old.prefs {
+                disk.prefs = now.prefs.clone();
+            }
+            if now.last_folder != old.last_folder {
+                disk.last_folder = now.last_folder.clone();
+            }
             disk.favorites.retain(|f| now.favorites.contains(f) || !old.favorites.contains(f));
             for f in &now.favorites {
                 if !disk.favorites.contains(f) {
@@ -599,6 +710,8 @@ impl App {
                     self.last_check = crate::time::now();
                 }
                 match found {
+                    // Already installed and waiting for a restart: keep offering that.
+                    Some(_) if matches!(self.update, Update::Done(_) | Update::Running(_)) => {}
                     Some(v) if crate::update::newer(&v) => {
                         self.update = Update::Available(v);
                         self.update_later = false;
@@ -694,6 +807,7 @@ impl App {
             self.names = crate::search::Names::build(&idx.files);
             self.index = Some(idx);
             self.recount();
+            crate::hood::give_back_memory();
             if !matches!(self.view, View::Folder(_)) || self.search_all {
                 self.reload();
             }
@@ -740,6 +854,13 @@ impl App {
         if self.paste_job.is_some() {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
         }
+        if let Some(e) = open_failure() {
+            self.say(e, false, ctx);
+        }
+        if self.rescan_apps && self.apps_rx.is_none() {
+            self.rescan_apps = false;
+            self.start_apps(ctx);
+        }
         // Not while a delete runs: its own relist follows when it ends.
         if self.relist_trash && crate::trash::LISTABLE && self.trash_list_rx.is_none() && self.forever_rx.is_none() {
             self.relist_trash = false;
@@ -753,7 +874,7 @@ impl App {
             self.forever_rx = None;
             match errors.first() {
                 None => self.say("Deleted for good".into(), false, ctx),
-                Some(e) => self.error = Some(format!("Couldn't delete {} of them: {e}", errors.len())),
+                Some(e) => self.say(format!("Couldn't delete {} of them: {e}", errors.len()), false, ctx),
             }
             self.check_space(ctx);
             self.start_trash_list(ctx);
@@ -805,7 +926,7 @@ impl App {
     /// what the person had open and ticked (for files that still exist).
     fn start_clean(&mut self, ctx: &egui::Context) {
         let Some(idx) = &self.index else { return };
-        let mut fresh = Clean::start(idx, &self.downloads, ctx);
+        let mut fresh = Clean::start(idx, &self.downloads, crate::clean::Limits::from(&self.prefs), ctx);
         if let Some(old) = self.clean.take() {
             old.stop();
             fresh.carry_over(old);
@@ -828,6 +949,10 @@ impl App {
     }
 
     fn go_back(&mut self) {
+        // Inside the Safe folder, Back first climbs out of its folders.
+        if self.in_safe() && self.safe.up() {
+            return;
+        }
         if let Some(v) = self.back.pop() {
             self.forward.push(std::mem::replace(&mut self.view, v.clone()));
             self.load(v);
@@ -854,10 +979,15 @@ impl App {
 
     fn load(&mut self, view: View) {
         self.view = view;
+        self.visit += 1;
         self.dir_sizes_stop.store(true, Ordering::Relaxed);
         self.dir_sizes_rx = None;
         self.dir_sizes.clear();
         self.view_scroll = (0.0, 0.0);
+        // A search belongs to the place it was typed in (Back and Forward too).
+        self.search.clear();
+        self.search_all = false;
+        self.search_sorted = false;
         self.selected.clear();
         self.anchor = None;
         self.cursor = None;
@@ -868,6 +998,7 @@ impl App {
     /// F5: look again, folder sizes included.
     fn refresh(&mut self) {
         self.relist_trash = true;
+        self.rescan_apps = self.view == View::Apps;
         self.dir_sizes_stop.store(true, Ordering::Relaxed);
         self.dir_sizes_rx = None;
         self.dir_sizes.clear();
@@ -889,7 +1020,7 @@ impl App {
                 Some(idx) => idx.files.iter().filter(|f| c.holds(f, &self.downloads, time::now())).map(rec_entry).collect(),
                 None => Vec::new(),
             },
-            View::Clean | View::Apps | View::Trash => Vec::new(),
+            View::Clean | View::Apps | View::Trash | View::Safe | View::Watch | View::Photos => Vec::new(),
         };
         self.selected.retain(|p| p.exists());
         for e in self.items.iter_mut().filter(|e| e.is_dir) {
@@ -907,10 +1038,15 @@ impl App {
     fn refilter(&mut self) {
         let q = crate::search::Query::parse(&self.search);
         let now = time::now();
-        let source: Vec<Entry> = if self.search_all && !q.is_empty() {
+        // Everywhere shows at most this many; with a sort picked, all matches are sorted first
+        // so "biggest" really is the biggest.
+        const SHOWN: usize = 5000;
+        let everywhere = self.search_all && !q.is_empty();
+        let source: Vec<Entry> = if everywhere {
+            let limit = if self.search_sorted { usize::MAX } else { SHOWN };
             match &self.index {
                 Some(idx) => {
-                    self.names.find_in(&q, &idx.files, now, 5000).into_iter().filter_map(|i| idx.files.get(i)).map(rec_entry).collect()
+                    self.names.find_in(&q, &idx.files, now, limit).into_iter().filter_map(|i| idx.files.get(i)).map(rec_entry).collect()
                 }
                 None => Vec::new(),
             }
@@ -923,10 +1059,12 @@ impl App {
         };
         self.shown = source;
         let (by, asc) = self.order();
-        // Everywhere results come best match first; sorting by name would bury the best one.
-        let keep_best = self.search_all && !q.is_empty() && by == Sort::Name;
-        if !keep_best {
+        // Everywhere results come best match first until a sort is picked.
+        if !everywhere || self.search_sorted {
             fsops::sort(&mut self.shown, by, asc);
+        }
+        if everywhere {
+            self.shown.truncate(SHOWN);
         }
     }
 
@@ -941,6 +1079,9 @@ impl App {
     }
 
     fn set_order(&mut self, by: Sort, asc: bool) {
+        if self.search_all {
+            self.search_sorted = true;
+        }
         if matches!(self.view, View::Category(_)) {
             self.cat_sort = (by, asc);
         } else {
@@ -953,11 +1094,41 @@ impl App {
         self.shown.iter().filter(|e| self.selected.contains(&e.path)).map(|e| e.path.clone()).collect()
     }
 
+    /// The Safe folder is what's on screen (not an Everywhere search typed over it).
+    fn in_safe(&self) -> bool {
+        self.view == View::Safe && !(self.search_all && !self.search.trim().is_empty())
+    }
+
+    fn move_to_safe(&mut self, ctx: &egui::Context, paths: Vec<PathBuf>) {
+        if paths.is_empty() {
+            return;
+        }
+        if !self.safe.add(ctx, paths) {
+            self.say("Wait for the Safe folder to finish what it's doing".into(), false, ctx);
+        } else if !self.safe.unlocked() {
+            self.go(View::Safe); // to unlock it, or make it
+        }
+    }
+
     fn current_dir(&self) -> Option<&Path> {
         match &self.view {
             View::Folder(p) if !self.search_all => Some(p),
             _ => None,
         }
+    }
+
+    /// Plays a file here; the others of its kind in the list come after it.
+    fn watch(&mut self, ctx: &egui::Context, path: &Path) {
+        use crate::player::Clip;
+        let kind = crate::kinds::of(path, false);
+        let mut list: Vec<Clip> = self.shown.iter().filter(|e| !e.is_dir && e.kind == kind).map(|e| Clip::file(&e.path)).collect();
+        let this = Clip::file(path);
+        let at = list.iter().position(|c| *c == this).unwrap_or_else(|| {
+            list = vec![this];
+            0
+        });
+        self.cinema.resume = self.prefs.resume;
+        self.cinema.play(ctx, list, at);
     }
 
     // ---------- file actions ----------
@@ -967,6 +1138,17 @@ impl App {
             Action::Open(p) => {
                 if p.is_dir() {
                     self.go(View::Folder(p));
+                } else if self.prefs.player && matches!(crate::kinds::of(&p, false), Kind::Video | Kind::Audio) {
+                    self.watch(ctx, &p);
+                } else if self.prefs.photos && crate::photos::can_view(&p) {
+                    // The folder's other pictures come before and after it.
+                    let mut list: Vec<PathBuf> =
+                        self.shown.iter().filter(|e| !e.is_dir && crate::photos::can_view(&e.path)).map(|e| e.path.clone()).collect();
+                    let at = list.iter().position(|x| *x == p).unwrap_or_else(|| {
+                        list = vec![p.clone()];
+                        0
+                    });
+                    self.photos.open(list, at);
                 } else {
                     open_path(&p);
                 }
@@ -977,6 +1159,10 @@ impl App {
                 }
                 if v == View::Trash {
                     self.relist_trash = true;
+                }
+                // Apps come and go between visits (installed, removed in a terminal).
+                if v == View::Apps && self.apps.is_some() {
+                    self.rescan_apps = true;
                 }
                 self.go(v);
             }
@@ -1027,7 +1213,14 @@ impl App {
                     self.clipboard = Some((paths, cut));
                 }
             }
+            Action::Paste if self.in_safe() => {
+                let paths = self.clipboard.take().map(|(paths, _)| paths).unwrap_or_default();
+                self.move_to_safe(ctx, paths.into_iter().filter(|p| std::fs::symlink_metadata(p).is_ok()).collect());
+            }
             Action::Paste => self.paste(ctx),
+            Action::ToSafe(paths) => self.move_to_safe(ctx, paths),
+            Action::Trash if self.in_safe() => self.safe.ask_delete(),
+            Action::SelectAll if self.in_safe() => self.safe.select_all(&self.search),
             Action::Trash => {
                 let paths = self.picked();
                 self.start_trash(ctx, paths);
@@ -1041,22 +1234,8 @@ impl App {
                 // In the order they're shown: that's the order people expect numbers in.
                 let picked: HashSet<PathBuf> = self.picked().into_iter().collect();
                 let paths: Vec<PathBuf> = self.shown.iter().filter(|e| picked.contains(&e.path)).map(|e| e.path.clone()).collect();
-                if paths.len() > 1 {
-                    let base = self.current_dir().map(file_name).unwrap_or_else(|| "File".into());
-                    let dirs = paths.iter().map(|p| p.is_dir()).collect();
-                    self.rename_many = Some(RenameMany {
-                        dirs,
-                        checked: None,
-                        paths,
-                        number: false,
-                        find: String::new(),
-                        with: String::new(),
-                        base,
-                        start: "1".into(),
-                        first: true,
-                    });
-                    self.dialog_error = None;
-                }
+                let base = self.current_dir().map(file_name).unwrap_or_else(|| "File".into());
+                self.rename_together(paths, base);
             }
             Action::NewFolder => {
                 if self.current_dir().is_some() {
@@ -1096,6 +1275,19 @@ impl App {
         let Some((paths, cut)) = self.clipboard.clone() else {
             return;
         };
+        // Things renamed, moved or trashed since they were copied can't be pasted.
+        let paths: Vec<PathBuf> = paths.into_iter().filter(|p| std::fs::symlink_metadata(p).is_ok()).collect();
+        if paths.is_empty() {
+            self.clipboard = None;
+            self.say("What you copied isn't there any more".into(), false, ctx);
+            return;
+        }
+        // Cut and pasted where it already is: nothing to move.
+        if cut && paths.iter().all(|p| p.parent() == Some(dir.as_path())) {
+            self.clipboard = None;
+            self.say("Already in this folder".into(), false, ctx);
+            return;
+        }
         self.start_transfer(ctx, paths, dir, cut);
     }
 
@@ -1152,15 +1344,58 @@ impl App {
         } else {
             match errors.first() {
                 None => format!("{verb} {}", count(done.len(), "item")),
-                Some(e) => format!("{verb} {}; {} failed: {e}", done.len(), errors.len()),
+                Some(e) if done.is_empty() && errors.len() == 1 => {
+                    format!("Couldn't {}: {e}", if job.cut { "move it" } else { "paste it" })
+                }
+                Some(e) => format!("{verb} {}; {} failed: {e}", count(done.len(), "item"), errors.len()),
             }
         };
         self.say(text, !done.is_empty(), ctx);
     }
 
+    /// Opens "Rename N items".
+    fn rename_together(&mut self, paths: Vec<PathBuf>, base: String) {
+        if paths.len() < 2 {
+            return;
+        }
+        self.rename_many = Some(RenameMany {
+            dirs: paths.iter().map(|p| p.is_dir()).collect(),
+            checked: None,
+            paths,
+            number: false,
+            find: String::new(),
+            with: String::new(),
+            base,
+            start: "1".into(),
+            first: true,
+        });
+        self.dialog_error = None;
+    }
+
+    fn photo_ask(&mut self, ctx: &egui::Context, ask: Option<crate::photos::Ask>) {
+        use crate::photos::Ask;
+        match ask {
+            Some(Ask::Say(text)) => self.say(text, false, ctx),
+            // One batch at a time: the next waits its turn (see `ui`).
+            Some(Ask::Trash(paths)) => self.trash_next.extend(paths),
+            Some(Ask::Reveal(path)) => self.act(ctx, Action::Reveal(path)),
+            Some(Ask::Saved(path)) => {
+                self.mark_changed();
+                self.say(format!("Saved “{}”", file_name(&path)), false, ctx);
+            }
+            Some(Ask::Rename(paths)) if paths.len() == 1 => self.act(ctx, Action::Rename(paths[0].clone())),
+            Some(Ask::Rename(paths)) => self.rename_together(paths, "Photo".into()),
+            None => {}
+        }
+    }
+
     /// Moves to the Trash in the background (Windows' Recycle Bin is slow), then offers Undo.
     pub fn start_trash(&mut self, ctx: &egui::Context, paths: Vec<PathBuf>) {
-        if paths.is_empty() || self.trash_rx.is_some() {
+        if paths.is_empty() {
+            return;
+        }
+        if self.trash_rx.is_some() {
+            self.say("Still moving things to the Trash; try again in a moment".into(), false, ctx);
             return;
         }
         let (tx, rx) = channel();
@@ -1208,10 +1443,13 @@ impl App {
         let undoable = moved.iter().any(Trashed::can_undo);
         let text = match errors.first() {
             None => format!("Moved {} to the Trash", count(n, "item")),
-            Some(e) if n == 0 => format!("Couldn't move to the Trash: {e}"),
-            Some(e) => format!("Moved {n} to the Trash; {} couldn't go ({e})", errors.len()),
+            Some(e) if n == 0 && errors.len() == 1 => format!("Couldn't move to the Trash: {e}"),
+            Some(e) if n == 0 => format!("Couldn't move {} to the Trash ({e})", count(errors.len(), "item")),
+            Some(e) => format!("Moved {} to the Trash; {} couldn't go ({e})", count(n, "item"), errors.len()),
         };
-        if n > 0 && !self.trash_is_undo {
+        // The Recycle Bin and Finder put things back themselves; Undo only takes back what it can.
+        let moved: Vec<Trashed> = moved.into_iter().filter(Trashed::can_undo).collect();
+        if !moved.is_empty() && !self.trash_is_undo {
             self.undo.push(Undo::Trash(moved));
         }
         self.trash_is_undo = false;
@@ -1225,12 +1463,21 @@ impl App {
         };
         let (mut back, mut errors): (Vec<PathBuf>, Vec<String>) = (Vec::new(), Vec::new());
         match last {
+            // Whatever couldn't come back stays on the Undo list, so once the problem is
+            // fixed the next Ctrl+Z tries it again instead of undoing something older.
             Undo::Trash(batch) => {
-                for t in &batch {
+                let mut left = Vec::new();
+                for t in batch {
                     match t.restore() {
                         Ok(()) => back.push(t.from.clone()),
-                        Err(e) => errors.push(e),
+                        Err(e) => {
+                            errors.push(e);
+                            left.push(t);
+                        }
                     }
+                }
+                if !left.is_empty() {
+                    self.undo.push(Undo::Trash(left));
                 }
             }
             Undo::Renamed(pairs) => {
@@ -1239,22 +1486,35 @@ impl App {
                 let old: Vec<String> = pairs.iter().map(|(from, _)| file_name(from)).collect();
                 match fsops::rename_many(&now, &old) {
                     Ok(v) => back = v,
-                    Err(e) => errors.push(e),
+                    Err(e) => {
+                        errors.push(e);
+                        self.undo.push(Undo::Renamed(pairs));
+                    }
                 }
             }
             Undo::Moved(pairs) => {
-                for (from, to) in pairs.iter().rev() {
-                    if std::fs::symlink_metadata(from).is_ok() {
-                        errors.push(format!("something named “{}” is back in its old place", file_name(from)));
+                let mut left = Vec::new();
+                for (from, to) in pairs.into_iter().rev() {
+                    if std::fs::symlink_metadata(&from).is_ok() {
+                        errors.push(format!("something named “{}” is back in its old place", file_name(&from)));
+                        left.push((from, to));
                     } else {
-                        match std::fs::rename(to, from) {
-                            Ok(()) => back.push(from.clone()),
+                        match std::fs::rename(&to, &from) {
+                            Ok(()) => back.push(from),
                             Err(e) if e.kind() == std::io::ErrorKind::CrossesDevices => {
-                                errors.push(format!("can't move “{}” back between drives", file_name(from)))
+                                // Moving it back would mean copying everything: say how instead.
+                                errors.push(format!("“{}” is on another drive now: cut and paste it back", file_name(&from)))
                             }
-                            Err(e) => errors.push(format!("“{}”: {e}", file_name(to))),
+                            Err(e) => {
+                                errors.push(format!("“{}”: {e}", file_name(&to)));
+                                left.push((from, to));
+                            }
                         }
                     }
+                }
+                if !left.is_empty() {
+                    left.reverse();
+                    self.undo.push(Undo::Moved(left));
                 }
             }
             Undo::Copied(copies) => {
@@ -1280,7 +1540,8 @@ impl App {
         self.selected = back.iter().cloned().collect();
         let text = match errors.first() {
             None => format!("Put back {}", count(back.len(), "item")),
-            Some(e) => format!("Put back {}; {} couldn't come back ({e})", back.len(), errors.len()),
+            Some(e) if back.is_empty() => format!("Couldn't put it back: {e}"),
+            Some(e) => format!("Put back {}; {} couldn't come back ({e})", count(back.len(), "item"), errors.len()),
         };
         self.say(text, false, ctx);
         if let Some(c) = &mut self.clean {
@@ -1298,6 +1559,7 @@ impl App {
 
     fn keys(&mut self, ctx: &egui::Context) -> Vec<Action> {
         let mut out = Vec::new();
+        let mut refilter = false;
         let typing = ctx.memory(|m| m.focused().is_some());
         let dialog = self.rename.is_some()
             || self.rename_many.is_some()
@@ -1305,7 +1567,21 @@ impl App {
             || self.props.is_some()
             || self.uninstall.is_some()
             || self.forever.is_some()
+            || (self.in_safe() && self.safe.dialog())
+            || (self.view == View::Watch && self.watch.dialog())
+            || self.settings_open
+            || self.hood_open
             || self.about;
+        if matches!(self.view, View::Watch | View::Photos)
+            && self.search.is_empty()
+            && ctx.input(|i| i.key_pressed(Key::Escape))
+            && !(self.settings_open || self.about || self.hood_open)
+            && !dialog
+            && (if self.view == View::Watch { self.watch.back(ctx) } else { self.photos.back() })
+        {
+            ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape));
+            return out;
+        }
         if self.quick {
             ctx.input_mut(|i| {
                 if i.consume_key(egui::Modifiers::NONE, Key::Escape) || i.consume_key(egui::Modifiers::NONE, Key::Space) {
@@ -1329,8 +1605,14 @@ impl App {
             if i.consume_key(egui::Modifiers::COMMAND, Key::I) {
                 self.show_info = !self.show_info;
             }
+            if i.consume_key(egui::Modifiers::NONE, Key::F9) || i.consume_key(egui::Modifiers::COMMAND, Key::B) {
+                self.show_side = !self.show_side;
+            }
             if i.consume_key(egui::Modifiers::NONE, Key::F1) {
                 self.about = !self.about;
+            }
+            if i.consume_key(egui::Modifiers::COMMAND, Key::Comma) {
+                self.settings_open = true;
             }
             if i.consume_key(egui::Modifiers::COMMAND, Key::F) {
                 self.focus_search = true;
@@ -1338,6 +1620,7 @@ impl App {
             if i.consume_key(egui::Modifiers::COMMAND, Key::L) {
                 if let View::Folder(p) = &self.view {
                     self.location = Some(p.display().to_string());
+                    self.location_fresh = true;
                 }
             }
             if typing || dialog {
@@ -1364,6 +1647,24 @@ impl App {
                         self.reveal = Some(path);
                     }
                 }
+            }
+            // Alt+arrows move between folders. Checked before the plain arrows, which would take
+            // them too (a plain-key shortcut ignores extra Alt and Shift).
+            if i.consume_key(egui::Modifiers::ALT, Key::ArrowLeft) {
+                self.go_back();
+            }
+            if i.consume_key(egui::Modifiers::ALT, Key::ArrowRight) {
+                self.go_forward();
+            }
+            if i.consume_key(egui::Modifiers::ALT, Key::ArrowUp) {
+                self.go_up();
+            }
+            // The Mac's Delete key is Backspace: ⌘⌫ moves to the Trash, as in Finder.
+            if cfg!(target_os = "macos") && i.consume_key(egui::Modifiers::COMMAND, Key::Backspace) {
+                out.push(Action::Trash);
+            }
+            if i.consume_key(egui::Modifiers::NONE, Key::Backspace) {
+                self.go_back();
             }
             // Shift+arrows grow the selection. Checked before the plain arrows,
             // which would take Shift+arrow too.
@@ -1450,6 +1751,9 @@ impl App {
                 out.push(Action::Properties);
             }
             if i.consume_key(egui::Modifiers::NONE, Key::Enter) {
+                if self.in_safe() {
+                    self.safe.open_picked();
+                }
                 if let [one] = self.picked().as_slice() {
                     out.push(Action::Open(one.clone()));
                 }
@@ -1464,53 +1768,54 @@ impl App {
             if i.consume_key(egui::Modifiers::NONE, Key::Space) && one && !jumping {
                 self.quick = true;
             }
-            if i.consume_key(egui::Modifiers::ALT, Key::ArrowLeft) || i.consume_key(egui::Modifiers::NONE, Key::Backspace) {
-                self.go_back();
-            }
-            if i.consume_key(egui::Modifiers::ALT, Key::ArrowRight) {
-                self.go_forward();
-            }
-            if i.consume_key(egui::Modifiers::ALT, Key::ArrowUp) {
-                self.go_up();
-            }
+            // Escape clears a search first (egui has already let go of the box by now), then
+            // the selection.
             if i.consume_key(egui::Modifiers::NONE, Key::Escape) {
-                self.selected.clear();
+                if self.search.is_empty() {
+                    self.selected.clear();
+                } else {
+                    self.search.clear();
+                    self.search_all = false;
+                    self.search_sorted = false;
+                    refilter = true;
+                }
             }
         });
+        if refilter {
+            self.refilter();
+        }
         out
     }
 
     // ---------- drawing ----------
 
     fn sidebar(&mut self, ui: &mut egui::Ui, p: &Pal, actions: &mut Vec<Action>) {
-        egui::Panel::left("sidebar")
-            .resizable(false)
-            .exact_size(226.0)
+        let (least, _, most) = crate::settings::SIDE;
+        // The window's first frames can be tiny, and egui would remember the sidebar squeezed into
+        // them: forget its width until the window has its real size.
+        if self.frame < 10 && ui.available_width() < 600.0 {
+            self.side_reset += 1;
+        }
+        let mut open = self.show_side;
+        // Dragging the edge past the narrowest width closes it; dragging back out opens it.
+        let shown = egui::Panel::left(("sidebar", self.side_reset))
+            .resizable(true)
+            .show_separator_line(false)
+            .default_size(self.side_width as f32)
+            .size_range(least as f32..=most as f32)
             .frame(Frame::new().fill(p.panel).inner_margin(Margin { left: 12, right: 10, top: 14, bottom: 10 }))
-            .show(ui, |ui| {
+            .show_collapsible(ui, &mut open, |ui| {
                 ui.horizontal(|ui| {
                     ui.add_space(4.0);
                     let (r, _) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::hover());
                     icons::paint(ui.painter(), r, Kind::Folder, "", p);
-                    ui.label(RichText::new(crate::APP_NAME).size(17.0).strong());
+                    if ui.available_width() > 116.0 {
+                        ui.label(RichText::new(crate::APP_NAME).size(17.0).strong());
+                    }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        ui.menu_button(RichText::new("•••").color(p.muted), |ui| {
-                            if ui.button("About Tidyfold").clicked() {
-                                self.about = true;
-                            }
-                            ui.separator();
-                            if ui.button("Star on GitHub").clicked() {
-                                open_path(Path::new(REPO_URL));
-                            }
-                            if ui.button("Buy me a coffee").clicked() {
-                                open_path(Path::new(COFFEE_URL));
-                            }
-                            if ui.button("Report a problem").clicked() {
-                                open_path(Path::new(&format!("{REPO_URL}/issues/new/choose")));
-                            }
-                        })
-                        .response
-                        .on_hover_text("About, GitHub, support (F1)");
+                        if tool(ui, p, Glyph::Sliders, true, "Settings (Ctrl+,)") {
+                            self.settings_open = true;
+                        }
                     });
                 });
                 ui.add_space(12.0);
@@ -1542,24 +1847,57 @@ impl App {
                     },
                     (Some(_), _) => "Free up space".into(),
                 };
-                ui.painter().text(rect.left_center() + vec2(14.0, 10.0), Align2::LEFT_CENTER, sub, FontId::proportional(11.5), p.muted);
+                let mut job = egui::text::LayoutJob::simple_singleline(sub, FontId::proportional(11.5), p.muted);
+                job.wrap = egui::text::TextWrapping::truncate_at_width((rect.width() - 50.0).max(0.0));
+                let sub = ui.painter().layout_job(job);
+                ui.painter().galley(rect.left_center() + vec2(14.0, 10.0 - sub.size().y / 2.0), sub, p.muted);
                 sparkle(ui.painter(), rect.right_center() - vec2(22.0, 0.0), p.accent);
                 if resp.clicked() {
                     actions.push(Action::Go(View::Clean));
                 }
-                ui.add_space(10.0);
+                // Photos and Watch, when switched on: buttons right here, not lost in the lists.
+                let tiles: Vec<(View, &str, Kind)> = [
+                    self.prefs.photos.then_some((View::Photos, "Photos", Kind::Image)),
+                    self.prefs.player.then_some((View::Watch, "Movies", Kind::Video)),
+                ]
+                .into_iter()
+                .flatten()
+                .collect();
+                if !tiles.is_empty() {
+                    let across = if ui.available_width() < 170.0 { 1 } else { tiles.len() };
+                    let w = (ui.available_width() - 6.0 * (across - 1) as f32) / across as f32;
+                    for row in tiles.chunks(across) {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 6.0;
+                            for (view, name, kind) in row {
+                                if side_tile(ui, p, w, self.view == *view, theme::kind_color(*kind), name) {
+                                    actions.push(Action::Go(view.clone()));
+                                }
+                            }
+                        });
+                    }
+                }
+                ui.add_space(8.0);
+                let mut folded = self.folded;
 
                 egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                    if !self.favorites.is_empty() {
-                        section(ui, p, "FAVORITES");
+                    ui.spacing_mut().item_spacing.y = 1.0;
+                    if !self.favorites.is_empty() && section(ui, p, "FAVORITES", &mut folded, 0) {
                         let mut unpin = None;
                         for fav in self.favorites.clone() {
                             let sel = self.view == View::Folder(fav.clone()) && !self.search_all;
                             let name = file_name(&fav);
                             let missing = !fav.is_dir();
-                            let resp =
-                                side_row(ui, p, sel, if missing { p.muted } else { p.accent }, &name, if missing { "gone" } else { "" })
-                                    .on_hover_text(format!("{}\nRight-click to remove", fav.display()));
+                            let resp = side_row(
+                                ui,
+                                p,
+                                sel,
+                                Mark::Folder,
+                                if missing { p.muted } else { p.accent },
+                                &name,
+                                if missing { "gone" } else { "" },
+                            )
+                            .on_hover_text(format!("{}\nRight-click to remove", fav.display()));
                             if resp.clicked() && !missing {
                                 actions.push(Action::Go(View::Folder(fav.clone())));
                             }
@@ -1580,15 +1918,14 @@ impl App {
                         if let Some(f) = unpin {
                             self.favorites.retain(|x| *x != f);
                         }
-                        ui.add_space(8.0);
                     }
-                    section(ui, p, "PLACES");
+                    let places_open = section(ui, p, "PLACES", &mut folded, 1);
                     let home = places::home();
-                    let mut place = |ui: &mut egui::Ui, label: &str, path: PathBuf, color: Color32, drive_space: bool| {
+                    let mut place = |ui: &mut egui::Ui, label: &str, path: PathBuf, mark: Mark, color: Color32, drive_space: bool| {
                         let sel = self.view == View::Folder(path.clone()) && !self.search_all;
                         let space = drive_space.then(|| self.space.get(&path).copied()).flatten();
                         let right = space.map(|(_, free)| format!("{} free", time::size(free))).unwrap_or_default();
-                        let resp = side_row(ui, p, sel, color, label, &right);
+                        let resp = side_row(ui, p, sel, mark, color, label, &right);
                         if let Some((total, free)) = space {
                             usage_line(ui, p, resp.rect, total, free);
                         }
@@ -1597,38 +1934,55 @@ impl App {
                             actions.push(Action::Go(View::Folder(path)));
                         }
                     };
-                    place(ui, "Home", home.clone(), p.folder, false);
-                    for s in Std::ALL {
-                        let path = s.path();
-                        if path.is_dir() {
-                            place(ui, s.label(), path, p.folder, false);
+                    if places_open {
+                        place(ui, "Home", home.clone(), Mark::Home, p.folder, false);
+                        for s in Std::ALL {
+                            let path = s.path();
+                            if path.is_dir() {
+                                place(ui, s.label(), path, s.mark(), p.folder, false);
+                            }
                         }
                     }
-                    place(ui, "Computer", places::root(), p.muted, true);
-                    for (name, path) in self.drives.clone() {
-                        place(ui, &name, path, theme::kind_color(Kind::App), true);
-                    }
-                    ui.add_space(8.0);
-                    section(ui, p, "CATEGORIES");
-                    let apps_right = match &self.apps {
-                        Some(list) => time::size(list.iter().filter_map(|a| a.size).sum()),
-                        None => String::new(),
-                    };
-                    if side_item(ui, p, self.view == View::Apps, theme::kind_color(Kind::App), "Apps", &apps_right) {
-                        actions.push(Action::Go(View::Apps));
-                    }
-                    let trash_right = match &self.trash_items {
-                        Some(t) if !t.is_empty() => time::size(t.iter().map(|i| i.size).sum()),
-                        _ => String::new(),
-                    };
-                    if side_item(ui, p, self.view == View::Trash, p.muted, "Trash", &trash_right) {
-                        if crate::trash::LISTABLE {
-                            actions.push(Action::Go(View::Trash));
-                        } else {
-                            crate::trash::open_system_trash();
+                    if section(ui, p, "DRIVES", &mut folded, 2) {
+                        place(ui, "Computer", places::root(), Mark::Computer, p.muted, true);
+                        for (name, path) in self.drives.clone() {
+                            place(ui, &name, path, Mark::Drive, theme::kind_color(Kind::App), true);
                         }
                     }
-                    for (i, c) in Cat::ALL.into_iter().enumerate() {
+                    let library = section(ui, p, "LIBRARY", &mut folded, 3);
+                    if library {
+                        let apps_right = match &self.apps {
+                            Some(list) => time::size(list.iter().filter(|a| !a.shared).filter_map(|a| a.size).sum()),
+                            None => String::new(),
+                        };
+                        if side_item(ui, p, self.view == View::Apps, Mark::Apps, theme::kind_color(Kind::App), "Apps", &apps_right) {
+                            actions.push(Action::Go(View::Apps));
+                        }
+                        let safe = side_row(ui, p, self.view == View::Safe, Mark::Lock, p.accent, "Safe folder", self.safe.state());
+                        if safe.dnd_hover_payload::<Dragged>().is_some() {
+                            let edge = Stroke::new(2.0, p.accent);
+                            ui.painter().rect_stroke(safe.rect.shrink(1.0), CornerRadius::same(8), edge, egui::StrokeKind::Inside);
+                        }
+                        if let Some(d) = safe.dnd_release_payload::<Dragged>() {
+                            actions.push(Action::ToSafe(d.0.clone()));
+                        }
+                        if safe.clicked() {
+                            actions.push(Action::Go(View::Safe));
+                        }
+                        let trash_right = match &self.trash_items {
+                            Some(t) if !t.is_empty() => time::size(t.iter().map(|i| i.size).sum()),
+                            _ => String::new(),
+                        };
+                        if side_item(ui, p, self.view == View::Trash, Mark::Bin, p.muted, "Trash", &trash_right) {
+                            if crate::trash::LISTABLE {
+                                actions.push(Action::Go(View::Trash));
+                            } else {
+                                crate::trash::open_system_trash();
+                            }
+                        }
+                    }
+                    let kinds_open = section(ui, p, "CATEGORIES", &mut folded, 4);
+                    for (i, c) in Cat::ALL.into_iter().enumerate().filter(|_| kinds_open) {
                         let (n, bytes) = self.cat_stats[i];
                         let right = if self.index.is_some() {
                             if n == 0 {
@@ -1639,12 +1993,22 @@ impl App {
                         } else {
                             String::new()
                         };
-                        if side_item(ui, p, self.view == View::Category(c), c.color(), c.label(), &right) {
+                        if side_item(ui, p, self.view == View::Category(c), c.mark(), c.color(), c.label(), &right) {
                             actions.push(Action::Go(View::Category(c)));
                         }
                     }
                 });
+                self.folded = folded;
             });
+        // Remember the width once the mouse lets go (not the ones it slides through).
+        if let Some(s) = shown.filter(|_| open && !ui.input(|i| i.pointer.any_down())) {
+            let w = s.response.rect.width().round() as u16;
+            let settled = ui.data_mut(|d| std::mem::replace(d.get_temp_mut_or(egui::Id::unique("side-width"), 0u16), w)) == w;
+            if settled && self.frame >= 10 && (least..=most).contains(&w) {
+                self.side_width = w;
+            }
+        }
+        self.show_side = open;
     }
 
     fn toolbar(&mut self, ui: &mut egui::Ui, p: &Pal, actions: &mut Vec<Action>) {
@@ -1652,14 +2016,17 @@ impl App {
             ui,
             |ui| {
                 ui.horizontal(|ui| {
-                    if tool(ui, p, Glyph::Back, !self.back.is_empty(), "Back (Alt+←)") {
+                    if tool(ui, p, Glyph::Sidebar, true, if self.show_side { "Hide the sidebar (F9)" } else { "Show the sidebar (F9)" }) {
+                        self.show_side = !self.show_side;
+                    }
+                    if tool(ui, p, Glyph::Back, !self.back.is_empty(), "Back (Alt+Left)") {
                         self.go_back();
                     }
-                    if tool(ui, p, Glyph::Forward, !self.forward.is_empty(), "Forward (Alt+→)") {
+                    if tool(ui, p, Glyph::Forward, !self.forward.is_empty(), "Forward (Alt+Right)") {
                         self.go_forward();
                     }
                     let can_up = matches!(&self.view, View::Folder(f) if f.parent().is_some());
-                    if tool(ui, p, Glyph::Up, can_up, "Up (Alt+↑)") {
+                    if tool(ui, p, Glyph::Up, can_up, "Up (Alt+Up)") {
                         self.go_up();
                     }
                     if tool(ui, p, Glyph::Refresh, self.view != View::Clean, "Refresh (F5)") {
@@ -1677,7 +2044,7 @@ impl App {
                             self.show_info = !self.show_info;
                         }
                         if self.view != View::Clean {
-                            let files = !matches!(self.view, View::Apps | View::Trash);
+                            let files = !matches!(self.view, View::Apps | View::Trash | View::Safe | View::Watch | View::Photos);
                             let (g, tip) = if self.grid { (Glyph::List, "List view") } else { (Glyph::Grid, "Grid view") };
                             if files && tool(ui, p, g, true, tip) {
                                 self.grid = !self.grid;
@@ -1718,6 +2085,9 @@ impl App {
             View::Category(c) if !self.search_all => format!("Search {}", c.label().to_lowercase()),
             View::Apps if !self.search_all => "Search apps".into(),
             View::Trash if !self.search_all => "Search the Trash".into(),
+            View::Safe if !self.search_all => "Search the Safe folder".into(),
+            View::Watch if !self.search_all => "Search videos".into(),
+            View::Photos if !self.search_all => "Search photos".into(),
             _ => "Search all files".into(),
         };
         ui.allocate_ui_with_layout(vec2(330.0, 32.0), Layout::left_to_right(Align::Center), |ui| {
@@ -1728,7 +2098,14 @@ impl App {
                         let (r, _) = ui.allocate_exact_size(vec2(16.0, 22.0), Sense::hover());
                         icons::glyph(ui.painter(), r, Glyph::Search, p.muted);
                         let edit = ui
-                            .add(TextEdit::singleline(&mut self.search).frame(Frame::new()).desired_width(200.0).hint_text(hint))
+                            .add(
+                                TextEdit::singleline(&mut self.search)
+                                    .frame(Frame::new())
+                                    .desired_width(200.0)
+                                    .min_size(vec2(0.0, 22.0))
+                                    .align(egui::Align2::LEFT_CENTER)
+                                    .hint_text(hint),
+                            )
                             .on_hover_text("Words in any order. Filters: ext:pdf  kind:video  size:>100mb  modified:<7d");
                         if self.focus_search {
                             edit.request_focus();
@@ -1737,9 +2114,11 @@ impl App {
                         if edit.changed() {
                             self.refilter();
                         }
-                        if edit.has_focus() && ui.input(|i| i.key_pressed(Key::Escape)) {
+                        // egui lets go of the box when Escape is pressed, before this runs.
+                        if (edit.has_focus() || edit.lost_focus()) && ui.input(|i| i.key_pressed(Key::Escape)) {
                             self.search.clear();
                             self.search_all = false;
+                            self.search_sorted = false;
                             self.refilter();
                         }
                         let label = RichText::new("Everywhere").size(11.5).color(if self.search_all { p.text } else { p.muted });
@@ -1760,16 +2139,28 @@ impl App {
     fn breadcrumbs(&mut self, ui: &mut egui::Ui, p: &Pal, actions: &mut Vec<Action>) {
         if let Some(text) = &mut self.location {
             let edit = ui.add(TextEdit::singleline(text).desired_width(ui.available_width() - 8.0).hint_text("Type a folder path"));
-            edit.request_focus();
-            if ui.input(|i| i.key_pressed(Key::Enter)) {
-                let path = PathBuf::from(text.trim());
+            let fresh = std::mem::take(&mut self.location_fresh);
+            if fresh {
+                edit.request_focus();
+            }
+            if edit.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+                // `~/Music` works as in a terminal.
+                let typed = text.trim();
+                let path = match typed.strip_prefix('~') {
+                    Some(rest) => places::home().join(rest.trim_start_matches(['/', '\\'])),
+                    None => PathBuf::from(typed),
+                };
                 self.location = None;
                 if path.is_dir() {
                     actions.push(Action::Go(View::Folder(path)));
                 } else if path.exists() {
                     actions.push(Action::Reveal(path));
+                } else {
+                    let ctx = ui.ctx().clone();
+                    self.say(format!("There's no folder at {}", path.display()), false, &ctx);
                 }
-            } else if ui.input(|i| i.key_pressed(Key::Escape)) || edit.lost_focus() {
+            } else if !fresh && (edit.lost_focus() || !edit.has_focus()) {
+                // Escape, or a click anywhere else.
                 self.location = None;
             }
             return;
@@ -1840,6 +2231,7 @@ impl App {
                     {
                         if last {
                             self.location = Some(path.display().to_string());
+                            self.location_fresh = true;
                         } else {
                             actions.push(Action::Go(View::Folder(path.clone())));
                         }
@@ -1858,6 +2250,15 @@ impl App {
             View::Trash => {
                 ui.label(RichText::new("Trash").size(16.0).strong());
             }
+            View::Safe => {
+                ui.label(RichText::new("Safe folder").size(16.0).strong());
+            }
+            View::Watch => {
+                ui.label(RichText::new("Movies").size(16.0).strong());
+            }
+            View::Photos => {
+                ui.label(RichText::new("Photos").size(16.0).strong());
+            }
         }
     }
 
@@ -1867,7 +2268,10 @@ impl App {
                 let now = ui.input(|i| i.time);
                 let toast = self.toast.as_ref().filter(|t| t.until > now);
                 if let Some(t) = toast {
-                    let (text, undo) = (t.text.clone(), t.undo);
+                    let (text, undo) = (fsops::plain(&t.text), t.undo);
+                    let key = text.bytes().fold(7u64, |h, b| h.wrapping_mul(31).wrapping_add(b as u64));
+                    let shown = appear(ui.ctx(), egui::Id::unique("toast-in"), key, 0.22);
+                    ui.set_opacity(shown);
                     Frame::new().fill(p.text).corner_radius(8).inner_margin(Margin::symmetric(12, 5)).show(ui, |ui| {
                         ui.horizontal(|ui| {
                             ui.label(RichText::new(text).color(p.bg));
@@ -1879,7 +2283,11 @@ impl App {
                             {
                                 actions.push(Action::Undo);
                             }
-                            if ui.add(Button::new(RichText::new("✕").color(p.muted)).frame(false)).clicked() {
+                            if ui
+                                .add(Button::new(RichText::new("×").color(p.muted).size(16.0)).frame(false))
+                                .on_hover_text("Close")
+                                .clicked()
+                            {
                                 self.toast = None;
                             }
                         });
@@ -1891,7 +2299,7 @@ impl App {
                         (View::Clean, _) => String::new(),
                         (View::Apps, Some(a)) => count(a.len(), "app"),
                         (View::Apps, None) => String::new(),
-                        (View::Trash, _) => String::new(),
+                        (View::Trash | View::Safe | View::Watch | View::Photos, _) => String::new(),
                         _ => count(n, "item"),
                     };
                     if sel > 0 {
@@ -1900,7 +2308,11 @@ impl App {
                     }
                     ui.label(RichText::new(line).color(p.muted).size(12.0));
                 }
+                ui.set_opacity(1.0);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if self.hood_label(ui, p) {
+                        self.hood_open = true;
+                    }
                     if let Some(job) = &self.paste_job {
                         let (done, total) = (job.progress.done.load(Ordering::Relaxed), job.total.load(Ordering::Relaxed));
                         if ui.small_button("Stop").on_hover_text("Stops after the current file; half-copied items are removed").clicked() {
@@ -1944,7 +2356,7 @@ impl App {
                     ui.painter().text(
                         full.center(),
                         Align2::CENTER_CENTER,
-                        format!("Can't open this folder\n{e}"),
+                        format!("Can't open this folder\n{}", fsops::plain(e)),
                         FontId::proportional(15.0),
                         p.muted,
                     );
@@ -1958,6 +2370,7 @@ impl App {
                         _ => "This folder is empty",
                     };
                     let back = ui.interact(full, ui.scope_id().with("empty"), Sense::click());
+                    crate::cursor::arrow(&back);
                     if self.current_dir().is_some() {
                         back.context_menu(|ui| background_menu(ui, self.clipboard.is_some(), self.current_dir().is_some(), actions));
                     }
@@ -2054,6 +2467,10 @@ impl App {
         }
         if ui.button("Copy path").clicked() {
             actions.push(Action::CopyPath);
+            ui.close();
+        }
+        if ui.button("Move to Safe folder").on_hover_text("Encrypts it; only your password opens it").clicked() {
+            actions.push(Action::ToSafe(self.picked()));
             ui.close();
         }
         if ui.button("Move to Trash").clicked() {
@@ -2182,6 +2599,7 @@ impl App {
                     self.item_rects.push((i, rect));
                     let id = ui.scope_id().with(("cell", &self.shown[i].path));
                     let resp = ui.interact(rect, id, Sense::click_and_drag());
+                    crate::cursor::arrow(&resp);
                     self.drag_and_drop(ui, i, &resp, rect, p, actions);
                     let e = &self.shown[i];
                     let sel = self.selected.contains(&e.path);
@@ -2194,12 +2612,12 @@ impl App {
                         painter.rect_filled(tile, CornerRadius::same(10), p.accent_soft);
                     } else {
                         // Hover eases in and out instead of flicking on.
-                        let h = ui.ctx().animate_bool_with_time(id.with("hover"), resp.hovered(), 0.12);
+                        let h = ui.ctx().animate_bool_with_time(id.with("hover"), resp.hovered(), theme::anim(0.12));
                         if h > 0.0 {
                             painter.rect_filled(tile, CornerRadius::same(10), p.hover.gamma_multiply(h));
                         }
                     }
-                    let mut icon = Rect::from_center_size(tile.center(), vec2(60.0, 60.0));
+                    let mut icon = Rect::from_center_size(tile.center(), egui::Vec2::splat(icons::TILE));
                     match self.thumbs.get(&e.path, e.modified, e.size, ui.ctx()) {
                         Some(tex) => icon = paint_thumb(&painter, tile.shrink2(vec2(8.0, 8.0)), tex, p),
                         None => icons::paint(&painter, icon, e.kind, &kinds::ext(&e.path), p),
@@ -2290,6 +2708,7 @@ impl App {
         let out = area.show_rows(ui, rh, self.shown.len(), |ui, range| {
             for i in range {
                 let (rect, resp) = ui.allocate_exact_size(vec2(width, rh), Sense::click_and_drag());
+                crate::cursor::arrow(&resp);
                 self.take_reveal(ui, i, rect);
                 self.item_rects.push((i, rect));
                 self.drag_and_drop(ui, i, &resp, rect, p, actions);
@@ -2304,7 +2723,7 @@ impl App {
                     painter.rect_filled(rect, CornerRadius::same(7), p.panel.gamma_multiply(0.5));
                 }
                 let mut x = rect.left() + 8.0;
-                let small = Rect::from_center_size(pos2(x + 11.0, rect.center().y), vec2(22.0, 22.0));
+                let small = Rect::from_center_size(pos2(x + 11.0, rect.center().y), egui::Vec2::splat(icons::LINE));
                 if let Some(tex) = self.thumbs.get(&e.path, e.modified, e.size, ui.ctx()) {
                     paint_thumb(&painter, small, tex, p);
                 } else {
@@ -2365,7 +2784,9 @@ impl App {
     /// egui gives a click to the last widget added, and on top it would swallow every click.
     fn background_area(&mut self, ui: &egui::Ui) -> egui::Response {
         self.item_rects.clear();
-        ui.interact(ui.available_rect_before_wrap(), ui.scope_id().with("background"), Sense::click_and_drag())
+        let resp = ui.interact(ui.available_rect_before_wrap(), ui.scope_id().with("background"), Sense::click_and_drag());
+        crate::cursor::arrow(&resp);
+        resp
     }
 
     fn background(&mut self, ui: &egui::Ui, resp: egui::Response, clicked_item: bool, actions: &mut Vec<Action>) {
@@ -2430,7 +2851,7 @@ impl App {
                 let q = self.search.trim().to_lowercase();
                 let shown: Vec<&crate::apps::AppInfo> =
                     list.iter().filter(|a| q.is_empty() || a.name.to_lowercase().contains(&q)).collect();
-                let total: u64 = list.iter().filter_map(|a| a.size).sum();
+                let total: u64 = list.iter().filter(|a| !a.shared).filter_map(|a| a.size).sum();
                 ui.label(RichText::new("Apps").size(22.0));
                 ui.label(RichText::new(format!("{} installed · {} in all · biggest first", list.len(), time::size(total))).color(p.muted));
                 ui.add_space(10.0);
@@ -2446,7 +2867,7 @@ impl App {
                         if resp.hovered() {
                             painter.rect_filled(rect, CornerRadius::same(10), p.hover);
                         }
-                        let icon = Rect::from_center_size(pos2(rect.left() + 28.0, rect.center().y), vec2(36.0, 36.0));
+                        let icon = Rect::from_center_size(pos2(rect.left() + 28.0, rect.center().y), egui::Vec2::splat(icons::ROW));
                         let tex = app.icon.as_ref().and_then(|i| {
                             let m = std::fs::metadata(i).ok()?;
                             let modified = m
@@ -2454,7 +2875,7 @@ impl App {
                                 .ok()
                                 .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
                                 .map_or(0, |d| d.as_secs() as i64);
-                            self.thumbs.get(i, modified, m.len(), ctx)
+                            self.thumbs.icon(i, modified, m.len(), ctx)
                         });
                         match tex {
                             Some(t) => {
@@ -2519,6 +2940,426 @@ impl App {
 
     /// How to remove a Linux app: that needs the person's password, so Tidyfold shows the exact
     /// command (and the Software app, when there is one) rather than running it.
+    /// Puts the Settings choices into effect: theme, text size, motion, thumbnails, Clean.
+    fn apply_prefs(&mut self, ctx: &egui::Context) {
+        use crate::settings::Look;
+        // Screenshots pick their theme with TIDYFOLD_THEME.
+        if std::env::var_os("TIDYFOLD_THEME").is_none() {
+            let look = match self.prefs.look {
+                Look::System => egui::ThemePreference::System,
+                Look::Light => egui::ThemePreference::Light,
+                Look::Dark => egui::ThemePreference::Dark,
+            };
+            ctx.options_mut(|o| o.theme_preference = look);
+        }
+        if (ctx.zoom_factor() - self.prefs.zoom()).abs() > 0.001 {
+            ctx.set_zoom_factor(self.prefs.zoom());
+        }
+        // A screenshot is one early frame: nothing may still be fading in.
+        let animate = self.prefs.animations && self.shot.is_none();
+        theme::ANIMATE.store(animate, Ordering::Relaxed);
+        let t = if animate { self.anim_time } else { 0.0 };
+        ctx.all_styles_mut(|s| s.animation_time = t);
+        self.thumbs.enabled = self.prefs.thumbnails;
+        // New limits: Clean makes its lists again (keeping what was ticked).
+        if self.clean.as_ref().is_some_and(|c| c.limits != crate::clean::Limits::from(&self.prefs)) {
+            self.start_clean(ctx);
+        }
+    }
+
+    fn settings_dialog(&mut self, ctx: &egui::Context, p: &Pal) {
+        if !self.settings_open {
+            return;
+        }
+        use crate::settings::Look;
+        let before = (self.prefs.clone(), self.show_hidden);
+        let mut close = ctx.input(|i| i.key_pressed(Key::Escape));
+        let (mut about, mut hood) = (false, false);
+        let days = |n: i64| if n == 365 { "1 year".to_string() } else { format!("{n} days") };
+        modal(ctx, "settings", |ui| {
+            ui.set_width(540.0);
+            ui.spacing_mut().item_spacing.y = 0.0;
+            // Title, and a close button.
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Settings").size(19.0).strong());
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let (r, resp) = ui.allocate_exact_size(vec2(26.0, 26.0), Sense::click());
+                    if resp.hovered() {
+                        ui.painter().circle_filled(r.center(), 13.0, p.hover);
+                    }
+                    ui.painter().text(r.center(), Align2::CENTER_CENTER, "×", FontId::proportional(18.0), p.muted);
+                    if resp.on_hover_text("Close (Esc)").clicked() {
+                        close = true;
+                    }
+                });
+            });
+            ui.add_space(12.0);
+            ui.vertical_centered(|ui| {
+                segmented(ui, p, "settings-tab", &mut self.settings_tab, &[(0, "General"), (1, "Appearance"), (2, "Clean"), (3, "About")]);
+            });
+            ui.add_space(14.0);
+            // Every tab is as tall as the tallest, so the window doesn't jump.
+            ui.vertical(|ui| {
+                ui.set_min_height(300.0);
+                match self.settings_tab {
+                    0 => {
+                        card(ui, p, |ui| {
+                            row(ui, p, true, "Start in", "Where Tidyfold opens", |ui| {
+                                segmented(ui, p, "start", &mut self.prefs.start_last, &[(false, "Home"), (true, "Last folder")]);
+                            });
+                            row(ui, p, false, "View", "How folders are shown", |ui| {
+                                segmented(ui, p, "view", &mut self.grid, &[(true, "Grid"), (false, "List")]);
+                            });
+                        });
+                        ui.add_space(12.0);
+                        card(ui, p, |ui| {
+                            row(ui, p, true, "Picture thumbnails", "Off: plain icons, a little less memory", |ui| {
+                                toggle(ui, p, &mut self.prefs.thumbnails);
+                            });
+                            row(ui, p, false, "Preview panel", "Details and a preview of what you select", |ui| {
+                                toggle(ui, p, &mut self.show_info);
+                            });
+                            row(ui, p, false, "Sidebar", "F9 shows or hides it. Drag its edge to resize", |ui| {
+                                toggle(ui, p, &mut self.show_side);
+                            });
+                            row(ui, p, false, "Lock the Safe folder", "After this long without a touch", |ui| {
+                                let choices = [(1, "1 min"), (5, "5 min"), (15, "15 min"), (60, "1 hour")];
+                                segmented(ui, p, "safe-lock", &mut self.prefs.lock_minutes, &choices);
+                            });
+                            row(ui, p, false, "Play videos in Tidyfold", "Adds Movies to the sidebar. Uses mpv, a free player", |ui| {
+                                if toggle(ui, p, &mut self.prefs.player) {
+                                    self.mpv_missing = self.prefs.player && !crate::mpv::available();
+                                }
+                            });
+                            if self.prefs.player && self.mpv_missing {
+                                let (what, how) = crate::mpv::how_to_add();
+                                row(ui, p, false, what, how, |ui| {
+                                    if ui.button("Copy").clicked() {
+                                        ui.ctx().copy_text(how.into());
+                                    }
+                                    if ui.button("Check again").clicked() {
+                                        self.mpv_missing = !crate::mpv::available();
+                                    }
+                                });
+                            }
+                            if self.prefs.player {
+                                row(ui, p, false, "Continue where you stopped", "Remembered only on this computer", |ui| {
+                                    toggle(ui, p, &mut self.prefs.resume);
+                                    if ui.button("Forget all").clicked() {
+                                        self.cinema.forget();
+                                    }
+                                });
+                            }
+                            row(ui, p, false, "Photos", "Your photos by month, a viewer with fixes, slideshows and look-alikes", |ui| {
+                                toggle(ui, p, &mut self.prefs.photos);
+                            });
+                            row(ui, p, false, "Hidden files", "Names that start with a dot", |ui| {
+                                toggle(ui, p, &mut self.show_hidden);
+                            });
+                        });
+                    }
+                    1 => {
+                        card(ui, p, |ui| {
+                            ui.add_space(12.0);
+                            ui.label(RichText::new("Theme").size(14.0).color(p.text));
+                            ui.add_space(10.0);
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 14.0;
+                                for (look, name) in [(Look::System, "System"), (Look::Light, "Light"), (Look::Dark, "Dark")] {
+                                    if theme_tile(ui, p, look, name, self.prefs.look == look) {
+                                        self.prefs.look = look;
+                                    }
+                                }
+                            });
+                            ui.add_space(12.0);
+                            row(ui, p, false, "Text size", "Makes everything bigger or smaller", |ui| {
+                                segmented(ui, p, "size", &mut self.prefs.text_size, &[(0, "Small"), (1, "Normal"), (2, "Large")]);
+                            });
+                            row(ui, p, false, "Smooth animations", "Off: menus and previews appear at once", |ui| {
+                                toggle(ui, p, &mut self.prefs.animations);
+                            });
+                        });
+                    }
+                    2 => {
+                        ui.label(
+                            RichText::new("What Clean suggests. Nothing goes until you say so, and it goes to the Trash.")
+                                .size(12.5)
+                                .color(p.muted),
+                        );
+                        ui.add_space(10.0);
+                        card(ui, p, |ui| {
+                            row(ui, p, true, "Large files", "Bigger than", |ui| {
+                                segmented(
+                                    ui,
+                                    p,
+                                    "large",
+                                    &mut self.prefs.large_mb,
+                                    &[(100, "100 MB"), (500, "500 MB"), (1000, "1 GB"), (4000, "4 GB")],
+                                );
+                            });
+                            let d = |n: i64| (n, days(n));
+                            for (first, title, hint, id, value, opts) in [
+                                (
+                                    false,
+                                    "Old downloads",
+                                    "Untouched for",
+                                    "dl",
+                                    &mut self.prefs.download_days,
+                                    [d(30), d(90), d(180), d(365)],
+                                ),
+                                (false, "Old screenshots", "Older than", "shots", &mut self.prefs.shot_days, [d(7), d(30), d(90), d(365)]),
+                                (
+                                    false,
+                                    "Empty folders",
+                                    "Untouched for",
+                                    "empty",
+                                    &mut self.prefs.empty_days,
+                                    [d(7), d(30), d(90), d(365)],
+                                ),
+                            ] {
+                                let opts: Vec<(i64, &str)> = opts.iter().map(|(n, l)| (*n, l.as_str())).collect();
+                                row(ui, p, first, title, hint, |ui| {
+                                    segmented(ui, p, id, value, &opts);
+                                });
+                            }
+                        });
+                    }
+                    _ => {
+                        card(ui, p, |ui| {
+                            row(
+                                ui,
+                                p,
+                                true,
+                                &format!("{} {}", crate::APP_NAME, env!("CARGO_PKG_VERSION")),
+                                "MIT license, free forever",
+                                |ui| {
+                                    let busy = self.update_rx.is_some();
+                                    if ui.add_enabled(!busy, Button::new(if busy { "Checking…" } else { "Check for updates" })).clicked()
+                                    {
+                                        self.check_for_update(ui.ctx(), true);
+                                    }
+                                },
+                            );
+                            row(
+                                ui,
+                                p,
+                                false,
+                                "Tell me about new versions",
+                                "Once a day it asks GitHub for the version number. Nothing else is sent",
+                                |ui| {
+                                    toggle(ui, p, &mut self.check_updates);
+                                },
+                            );
+                        });
+                        ui.add_space(12.0);
+                        card(ui, p, |ui| {
+                            let pr = &self.probe;
+                            let now = match (pr.mb, pr.started) {
+                                (Some(m), Some(s)) => format!("Using {m} MB now, started in {s:.2} s"),
+                                _ => "No web engine inside".into(),
+                            };
+                            row(ui, p, true, "Native Rust", &now, |ui| {
+                                if ui.button("Under the hood").clicked() {
+                                    hood = true;
+                                }
+                            });
+                            row(
+                                ui,
+                                p,
+                                false,
+                                "Lock whole apps too?",
+                                "Lockdot puts any app behind a PIN. Free, from the same maker",
+                                |ui| {
+                                    if ui.button("Get Lockdot").on_hover_text(LOCKDOT_URL).clicked() {
+                                        open_path(Path::new(LOCKDOT_URL));
+                                    }
+                                },
+                            );
+                            if self.prefs.player {
+                                let who = "Player: mpv. Posters: OMDb, CC BY-NC 4.0. Subtitles: OpenSubtitles.com";
+                                row(ui, p, false, "Movies is made possible by", who, |_| {});
+                            }
+                            row(ui, p, false, "Star, support, report a problem", "Links to GitHub and Buy me a coffee", |ui| {
+                                if ui.button("About Tidyfold").clicked() {
+                                    about = true;
+                                }
+                            });
+                        });
+                    }
+                }
+            });
+            ui.add_space(16.0);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 14.0;
+                let link = |ui: &mut egui::Ui, t: &str| {
+                    ui.add(egui::Label::new(RichText::new(t).size(12.5).color(p.muted)).sense(Sense::click()))
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                };
+                if link(ui, "Reset to defaults").clicked() {
+                    self.prefs = crate::settings::Prefs::default();
+                    let d = crate::settings::Settings::default();
+                    (self.grid, self.show_info, self.show_hidden, self.check_updates) =
+                        (d.grid, d.show_info, d.show_hidden, d.check_updates);
+                    (self.show_side, self.side_width, self.folded) = (d.show_side, d.side_width, d.folded);
+                    self.side_reset += 1;
+                }
+                if let Some(f) = crate::settings::Settings::path().filter(|f| f.exists()) {
+                    if link(ui, "Open settings file").on_hover_text(f.display().to_string()).clicked() {
+                        open_path(&f);
+                    }
+                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let done =
+                        Button::new(RichText::new("Done").color(Color32::WHITE).strong()).fill(p.accent_deep).min_size(vec2(88.0, 30.0));
+                    if ui.add(done).clicked() {
+                        close = true;
+                    }
+                });
+            });
+        });
+        if (self.prefs.clone(), self.show_hidden) != before {
+            self.apply_prefs(ctx);
+            if self.show_hidden != before.1 {
+                self.refilter();
+            }
+        }
+        if about || hood {
+            self.settings_open = false;
+            self.about = about;
+            self.hood_open = hood;
+        }
+        if close {
+            self.settings_open = false;
+        }
+    }
+
+    /// "⚙ Native Rust 38 MB · 0.2 s" at the right of the status bar: true when clicked.
+    fn hood_label(&self, ui: &mut egui::Ui, p: &Pal) -> bool {
+        let pr = &self.probe;
+        let mut job = egui::text::LayoutJob::default();
+        let font = FontId::proportional(11.5);
+        let fmt = |c: Color32| egui::TextFormat { font_id: font.clone(), color: c, ..Default::default() };
+        job.append("Native Rust", 0.0, fmt(p.accent));
+        let mut nums = Vec::new();
+        if let Some(mb) = pr.mb {
+            nums.push(format!("{mb} MB"));
+        }
+        if let Some(s) = pr.started {
+            nums.push(format!("{s:.1} s"));
+        }
+        if !nums.is_empty() {
+            job.append(&format!("  {}", nums.join(" · ")), 0.0, fmt(p.muted));
+        }
+        let mut tip = String::from("A native Rust app: no web engine inside");
+        if let Some(mb) = pr.mb {
+            tip += &format!("\nMemory in use: {mb} MB{}", if crate::hood::PEAK { " (peak)" } else { "" });
+        }
+        if let Some(c) = pr.cpu {
+            tip += &format!("\nCPU: {c:.1}%");
+        }
+        if let Some(s) = pr.started {
+            tip += &format!("\nStarted in {s:.2} s");
+        }
+        tip += "\nClick for more";
+        let label = ui.add(egui::Label::new(job).sense(Sense::click())).on_hover_text(tip);
+        let (r, cog) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::click());
+        icons::glyph(ui.painter(), r, Glyph::Cog, p.accent);
+        if label.hovered() || cog.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        label.clicked() || cog.clicked()
+    }
+
+    fn hood_dialog(&mut self, ctx: &egui::Context, p: &Pal) {
+        if !self.hood_open {
+            return;
+        }
+        // Keep the numbers live while it's open.
+        ctx.request_repaint_after(std::time::Duration::from_secs(2));
+        let mut close = ctx.input(|i| i.key_pressed(Key::Escape));
+        let pr = &self.probe;
+        let size = std::env::current_exe().ok().and_then(|e| std::fs::metadata(e).ok()).map(|m| m.len());
+        modal(ctx, "hood", |ui| {
+            ui.set_width(470.0);
+            ui.horizontal(|ui| {
+                let (r, _) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::hover());
+                icons::glyph(ui.painter(), r, Glyph::Cog, p.accent);
+                ui.label(RichText::new("Under the hood").size(18.0).strong());
+            });
+            ui.add_space(6.0);
+            ui.label(
+                RichText::new(
+                    "Tidyfold is a native Rust app. No Electron, no web engine, no garbage collector: the window is drawn \
+                     straight on the graphics card, files are read on background threads so it never freezes, and it sleeps \
+                     when nothing changes, using no CPU at rest.",
+                )
+                .color(p.text),
+            );
+            ui.add_space(10.0);
+            egui::Grid::new("hood-stack").num_columns(2).spacing([24.0, 5.0]).show(ui, |ui| {
+                for (what, how) in [
+                    ("Window", "egui + eframe (OpenGL)"),
+                    ("Pictures", "the image crate: pure Rust decoders"),
+                    ("Search", "its own name index, in memory"),
+                    ("Files", "Rust's standard library, on background threads"),
+                ] {
+                    ui.label(RichText::new(what).color(p.muted));
+                    ui.label(RichText::new(how).monospace().size(12.0));
+                    ui.end_row();
+                }
+            });
+            ui.add_space(12.0);
+            let mono = |t: String| RichText::new(t).monospace().size(12.0);
+            egui::Grid::new("hood-numbers").num_columns(3).striped(true).spacing([24.0, 6.0]).show(ui, |ui| {
+                ui.label("");
+                ui.label(RichText::new("Tidyfold, now").strong().color(p.accent));
+                ui.label(RichText::new("Typical Electron app").strong().color(p.muted));
+                ui.end_row();
+                let dash = || "–".to_string();
+                ui.label(if crate::hood::PEAK { "Memory (peak)" } else { "Memory" });
+                ui.label(mono(pr.mb.map_or_else(dash, |m| format!("{m} MB"))));
+                ui.label(mono("400 to 900 MB".into()).color(p.muted));
+                ui.end_row();
+                ui.label("CPU right now");
+                ui.label(mono(pr.cpu.map_or_else(|| "measuring…".to_string(), |c| format!("{c:.1}%"))));
+                ui.label(mono("varies".into()).color(p.muted));
+                ui.end_row();
+                ui.label("Start-up");
+                ui.label(mono(pr.started.map_or_else(dash, |s| format!("{s:.2} s"))));
+                ui.label(mono("3 to 10 s".into()).color(p.muted));
+                ui.end_row();
+                ui.label("App size");
+                ui.label(mono(size.map_or_else(dash, time::size)));
+                ui.label(mono("100 to 300 MB".into()).color(p.muted));
+                ui.end_row();
+                ui.label("Processes");
+                ui.label(mono("1".into()));
+                ui.label(mono("4 to 8".into()).color(p.muted));
+                ui.end_row();
+            });
+            ui.add_space(6.0);
+            ui.label(
+                RichText::new("Tidyfold's numbers are measured live on this computer; CPU is its share of one core. The Electron column is a rough guide, not a measurement.")
+                    .size(11.5)
+                    .color(p.muted),
+            );
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                if ui.button("Source code").on_hover_text(REPO_URL).clicked() {
+                    open_path(Path::new(REPO_URL));
+                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if ui.button("Close").clicked() {
+                        close = true;
+                    }
+                });
+            });
+        });
+        if close {
+            self.hood_open = false;
+        }
+    }
+
     fn about_dialog(&mut self, ctx: &egui::Context, p: &Pal) {
         if !self.about {
             return;
@@ -2527,7 +3368,7 @@ impl App {
         modal(ctx, "about", |ui| {
             ui.set_width(340.0);
             ui.vertical_centered(|ui| {
-                let (r, _) = ui.allocate_exact_size(vec2(52.0, 52.0), Sense::hover());
+                let (r, _) = ui.allocate_exact_size(egui::Vec2::splat(icons::TILE), Sense::hover());
                 icons::paint(ui.painter(), r, Kind::Folder, "", p);
                 ui.add_space(6.0);
                 ui.label(RichText::new(crate::APP_NAME).size(20.0).strong());
@@ -2536,7 +3377,7 @@ impl App {
                 ui.label("Your files, tidy and findable. Free and open source, made in Rust.");
                 ui.add_space(14.0);
                 let wide = vec2(240.0, 34.0);
-                let star = Button::new(RichText::new("Star on GitHub").color(Color32::WHITE).strong()).fill(p.accent).min_size(wide);
+                let star = Button::new(RichText::new("Star on GitHub").color(Color32::WHITE).strong()).fill(p.accent_deep).min_size(wide);
                 if ui.add(star).on_hover_text(REPO_URL).clicked() {
                     open_path(Path::new(REPO_URL));
                 }
@@ -2566,7 +3407,7 @@ impl App {
                     }
                 });
                 ui.add_space(8.0);
-                ui.label(RichText::new("MIT license · made by Saikat Roy").size(11.5).color(p.muted));
+                ui.label(RichText::new("MIT license").size(11.5).color(p.muted));
                 ui.add_space(8.0);
                 if ui.button("Close").clicked() {
                     close = true;
@@ -2633,7 +3474,7 @@ impl App {
                             painter.rect_filled(rect, CornerRadius::same(10), p.hover);
                         }
                         let kind = if item.is_dir { Kind::Folder } else { crate::kinds::of(&item.original, false) };
-                        let icon = Rect::from_center_size(pos2(rect.left() + 28.0, rect.center().y), vec2(34.0, 34.0));
+                        let icon = Rect::from_center_size(pos2(rect.left() + 28.0, rect.center().y), egui::Vec2::splat(icons::ROW));
                         icons::paint(&painter, icon, kind, &crate::kinds::ext(&item.original), p);
                         let x = rect.left() + 58.0;
                         painter.text(pos2(x, rect.center().y - 9.0), Align2::LEFT_CENTER, &item.name, FontId::proportional(14.5), p.text);
@@ -2683,7 +3524,7 @@ impl App {
                     self.check_space(ctx);
                 }
                 Err(e) => {
-                    self.error = Some(e);
+                    self.say(e, false, ctx);
                     self.relist_trash = true;
                 }
             }
@@ -2744,6 +3585,10 @@ impl App {
             ui.add_space(6.0);
             ui.label(RichText::new("Removing an app needs your password. Run this in a terminal:").color(p.muted));
             ui.add_space(6.0);
+            if !app.also.is_empty() {
+                ui.label(RichText::new(format!("This also removes: {}", app.also.join(", "))).color(p.text));
+                ui.add_space(6.0);
+            }
             if let Some(cmd) = app.uninstall_command() {
                 Frame::new().fill(p.panel).corner_radius(6).inner_margin(Margin::symmetric(10, 8)).show(ui, |ui| {
                     ui.label(RichText::new(&cmd).monospace());
@@ -2835,7 +3680,7 @@ impl App {
                 for (a, b) in names.iter().zip(&new).take(6) {
                     ui.horizontal(|ui| {
                         ui.add(egui::Label::new(RichText::new(a).color(p.muted).size(12.0)).truncate());
-                        ui.label(RichText::new("→").color(p.muted).size(12.0));
+                        ui.label(RichText::new("›").color(p.muted).size(13.0));
                         ui.add(egui::Label::new(RichText::new(b).size(12.0).color(if a == b { p.muted } else { p.text })).truncate());
                     });
                 }
@@ -2845,7 +3690,7 @@ impl App {
             });
             if let Some(e) = problem.as_ref().or(self.dialog_error.as_ref()) {
                 ui.add_space(4.0);
-                ui.label(RichText::new(e).color(p.danger).size(12.0));
+                ui.label(RichText::new(fsops::plain(e)).color(p.danger).size(12.0));
             }
             ui.add_space(8.0);
             (ok, cancel) = buttons(ui, p, &format!("Rename {changes}"));
@@ -2897,7 +3742,7 @@ impl App {
                     *first = false;
                 }
                 if let Some(e) = &self.dialog_error {
-                    ui.label(RichText::new(e).color(p.danger).size(12.0));
+                    ui.label(RichText::new(fsops::plain(e)).color(p.danger).size(12.0));
                 }
                 ui.add_space(8.0);
                 (ok, cancel) = buttons(ui, p, "Rename");
@@ -2943,7 +3788,7 @@ impl App {
                     *first = false;
                 }
                 if let Some(e) = &self.dialog_error {
-                    ui.label(RichText::new(e).color(p.danger).size(12.0));
+                    ui.label(RichText::new(fsops::plain(e)).color(p.danger).size(12.0));
                 }
                 ui.add_space(8.0);
                 (ok, cancel) = buttons(ui, p, "Create");
@@ -2973,7 +3818,7 @@ impl App {
                 let first = &props.paths[0];
                 let entry = Entry::read(first.clone());
                 ui.horizontal(|ui| {
-                    let (r, _) = ui.allocate_exact_size(vec2(44.0, 44.0), Sense::hover());
+                    let (r, _) = ui.allocate_exact_size(egui::Vec2::splat(icons::PEEK), Sense::hover());
                     let kind = if one { entry.as_ref().map_or(Kind::Other, |e| e.kind) } else { Kind::Other };
                     icons::paint(ui.painter(), r, kind, &if one { kinds::ext(first) } else { String::new() }, p);
                     ui.vertical(|ui| {
@@ -3113,6 +3958,9 @@ impl App {
             }
             return;
         }
+        if self.in_safe() {
+            return self.safe.step(step, &self.search);
+        }
         let n = self.shown.len() as i64;
         if n == 0 {
             return;
@@ -3127,9 +3975,9 @@ impl App {
     }
 
     fn screenshot(&mut self, ctx: &egui::Context) {
-        let Some(path) = self.shot.clone() else {
+        if self.shot.is_none() {
             return;
-        };
+        }
         ctx.request_repaint_after(std::time::Duration::from_millis(100));
         if self.frame == 8 {
             if let Ok(name) = std::env::var("TIDYFOLD_SELECT") {
@@ -3139,13 +3987,29 @@ impl App {
                 }
             }
         }
+        self.safe.pose(ctx, self.frame);
+        self.watch.pose(ctx, self.frame);
+        self.photos.pose(ctx, self.frame);
         let loading = matches!(self.preview.content(), Some(crate::preview::Content::Loading));
-        let settled = self.index_rx.is_none() && self.apps_rx.is_none() && self.clean.as_ref().is_none_or(Clean::ready) && !loading;
-        if self.frame < 30 || !settled {
+        let settled = self.index_rx.is_none()
+            && self.apps_rx.is_none()
+            && self.clean.as_ref().is_none_or(Clean::ready)
+            && !loading
+            && self.safe.settled()
+            && self.watch.settled()
+            && (self.view != View::Photos || self.photos.settled() && self.frame > 240);
+        // Settled for a few frames, so a picture that has just arrived is drawn too.
+        let calm = ctx.data_mut(|d| {
+            let calm: &mut u32 = d.get_temp_mut_or_default(egui::Id::unique("shot-calm"));
+            *calm = if settled { *calm + 1 } else { 0 };
+            *calm
+        });
+        if self.frame < 30 || calm < 5 {
+            ctx.request_repaint();
             return;
         }
         // Let fades and Quick Look's opening finish, so nothing is caught half-drawn.
-        let ql = !self.quick || ctx.animate_bool_with_time(egui::Id::unique("ql-open"), true, 0.16) >= 1.0;
+        let ql = !self.quick || ctx.animate_bool_with_time(egui::Id::unique("ql-open"), true, theme::anim(0.16)) >= 1.0;
         if self.preview.fade(ctx) < 1.0 || !ql {
             return;
         }
@@ -3167,7 +4031,11 @@ impl App {
                 }
             }
         }
-        self.shot = None;
+        self.capture(ctx);
+    }
+
+    fn capture(&mut self, ctx: &egui::Context) {
+        let Some(path) = self.shot.take() else { return };
         let ctx2 = ctx.clone();
         let callback = egui::ScreenshotCallback::new(move |img| {
             let [w, h] = img.resolution();
@@ -3183,32 +4051,69 @@ impl App {
     }
 }
 
-impl eframe::App for App {
-    /// Screenshot mode ignores the real mouse, so a pointer resting over the window can't leave a
-    /// hover or a tooltip in the picture.
-    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
-        if self.shot.is_some() {
-            raw.events.retain(|e| {
-                !matches!(e, egui::Event::PointerMoved(_) | egui::Event::PointerButton { .. } | egui::Event::MouseWheel { .. })
-            });
-        }
-    }
-
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+impl App {
+    fn draw(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         self.frame += 1;
+        self.probe.tick();
         self.poll(&ctx);
+        let news = self.safe.poll(&ctx, self.prefs.lock_minutes);
+        if news.changed {
+            self.mark_changed();
+            self.check_space(&ctx);
+            self.reload();
+        }
+        if let Some(text) = news.say {
+            self.say(text, false, &ctx);
+        }
+        if let Some(copy) = news.open {
+            open_path(&copy);
+        }
         // Coming back to the window: the files may have changed meanwhile (event-driven, no polling).
         let focused = ctx.input(|i| i.focused);
-        if focused && !self.was_focused {
+        // The window's first focus comes right after start, when all of this has just been read.
+        let just_started = crate::hood::START.get().is_some_and(|t| t.elapsed().as_secs() < 2);
+        if focused && !self.was_focused && !just_started {
             self.drives = places::drives();
             self.check_space(&ctx);
             self.relist_trash = true;
+            self.rescan_apps = self.view == View::Apps;
             if matches!(self.view, View::Folder(_)) {
                 self.reload();
             }
         }
         self.was_focused = focused;
+        if self.cinema.open() {
+            match self.cinema.ui(ui) {
+                Some(crate::player::Ask::Elsewhere(f)) => {
+                    self.cinema.close(&ctx);
+                    open_path(&f);
+                }
+                Some(crate::player::Ask::Say(text)) => self.say(text, false, &ctx),
+                None => {}
+            }
+            crate::mpv::tidy_up(ui.painter());
+            if self.shot.is_some() && self.cinema.posed(&ctx) {
+                self.capture(&ctx);
+            }
+            return;
+        }
+        if self.trash_rx.is_none() && !self.trash_next.is_empty() {
+            let next = std::mem::take(&mut self.trash_next);
+            self.start_trash(&ctx, next);
+        }
+        if self.photos.viewing() {
+            let ask = self.photos.view(ui);
+            self.photo_ask(&ctx, ask);
+            // A picture of the viewer itself, once the photo is there.
+            if self.shot.is_some() {
+                ctx.request_repaint();
+                if self.photos.settled() && self.frame > 120 {
+                    self.capture(&ctx);
+                }
+            }
+            return;
+        }
         if self.index_stale
             && self.index_rx.is_none()
             && (self.view != View::Clean || self.clean.as_ref().is_some_and(|c| c.stale))
@@ -3230,11 +4135,14 @@ impl eframe::App for App {
         };
         self.preview.want(want.as_deref(), &ctx);
         if self.show_info
-            && !matches!(self.view, View::Apps | View::Trash)
+            && !matches!(self.view, View::Apps | View::Trash | View::Safe | View::Watch | View::Photos)
             && (self.view != View::Clean || matches!(target, Target::One(_)))
         {
             self.info_panel(ui, &p, &target, &mut actions);
         }
+        // A newly opened place fades in, over a background that is there from the start.
+        ui.painter().rect_filled(ui.available_rect_before_wrap(), CornerRadius::ZERO, p.bg);
+        ui.set_opacity(0.25 + 0.75 * appear(&ctx, egui::Id::unique("place-in"), self.visit, 0.18));
         if self.view == View::Clean {
             let mut trash_paths = None;
             egui::CentralPanel::default()
@@ -3271,6 +4179,25 @@ impl eframe::App for App {
             self.apps_view(ui, &p, &ctx);
         } else if self.view == View::Trash && !(self.search_all && !self.search.trim().is_empty()) {
             self.trash_view(ui, &p, &ctx);
+        } else if self.in_safe() {
+            let search = self.search.clone();
+            self.safe.ui(ui, &p, &search);
+        } else if self.view == View::Watch && !(self.search_all && !self.search.trim().is_empty()) {
+            self.cinema.resume = self.prefs.resume;
+            let (search, marks) = (self.search.clone(), self.cinema.marks());
+            let videos = self.index.as_ref().map(|i| i.files.as_slice());
+            match self.watch.ui(ui, &p, videos, &marks, &search, &mut self.thumbs) {
+                Some(crate::watch::Ask::Play(list, at)) => {
+                    self.cinema.resume = self.prefs.resume;
+                    self.cinema.play(&ctx, list, at);
+                }
+                Some(crate::watch::Ask::Say(text)) => self.say(text, false, &ctx),
+                None => {}
+            }
+        } else if self.view == View::Photos && !(self.search_all && !self.search.trim().is_empty()) {
+            let search = self.search.clone();
+            let ask = self.photos.ui(ui, &p, self.index.as_ref(), &search, &mut self.thumbs);
+            self.photo_ask(&ctx, ask);
         } else {
             self.files(ui, &p, &mut actions);
         }
@@ -3278,6 +4205,12 @@ impl eframe::App for App {
         self.uninstall_dialog(&ctx, &p);
         self.forever_dialog(&ctx, &p);
         self.about_dialog(&ctx, &p);
+        self.settings_dialog(&ctx, &p);
+        // Switched off while it was open.
+        if (self.view == View::Watch && !self.prefs.player) || (self.view == View::Photos && !self.prefs.photos) {
+            self.go(View::Folder(crate::places::home()));
+        }
+        self.hood_dialog(&ctx, &p);
         if !self.quick {
             ctx.animate_bool_with_time(egui::Id::unique("ql-open"), false, 0.0);
         }
@@ -3290,7 +4223,7 @@ impl eframe::App for App {
                     };
                     let n = order.len();
                     let i = order.iter().position(|e| e == path).unwrap_or(0);
-                    let open = ctx.animate_bool_with_time(egui::Id::unique("ql-open"), true, 0.16);
+                    let open = ctx.animate_bool_with_time(egui::Id::unique("ql-open"), true, theme::anim(0.16));
                     if info::quick_look(&ctx, &p, &self.preview, path, (i, n), open) {
                         self.quick = false;
                     }
@@ -3310,14 +4243,40 @@ impl eframe::App for App {
         if self.view == View::Clean && self.clean.is_none() && self.index.is_some() {
             self.start_clean(&ctx);
         }
+        crate::mpv::tidy_up(ui.painter());
         self.screenshot(&ctx);
     }
+}
 
-    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+impl eframe::App for App {
+    /// Screenshot mode ignores the real mouse, so a pointer resting over the window can't leave a
+    /// hover or a tooltip in the picture.
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
+        // egui draws letters into one picture as wide as the graphics card allows (16,384 pixels
+        // on most), and holds it twice. This width fits every letter in use and saves megabytes.
+        raw.max_texture_side = raw.max_texture_side.map(|side| side.min(2048));
+        if self.shot.is_some() {
+            raw.events.retain(|e| {
+                !matches!(e, egui::Event::PointerMoved(_) | egui::Event::PointerButton { .. } | egui::Event::MouseWheel { .. })
+            });
+        }
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.draw(ui);
+        crate::cursor::settle(ui.ctx());
+    }
+
+    fn on_exit(&mut self, gl: Option<&eframe::glow::Context>) {
+        self.cinema.shut();
+        if let Some(gl) = gl {
+            crate::mpv::finish(gl);
+        }
         self.index_stop.store(true, Ordering::Relaxed);
         if let Some(c) = &self.clean {
             c.stop();
         }
+        self.safe.close();
         // Closing mid-copy: stop, and wait for the current file so nothing is left half-written
         // under its real name (the half-made copy is removed).
         if let Some(job) = &self.paste_job {
@@ -3428,6 +4387,8 @@ fn has_program(name: &str) -> bool {
 
 /// Opens a file with the app the system picked for it (no extra crate).
 const REPO_URL: &str = "https://github.com/saikatnjm/tidyfold";
+/// The author's app locker: a whole app behind a PIN, which isn't a file manager's job.
+pub const LOCKDOT_URL: &str = "https://saikatnjm.github.io/Lockdot/";
 const COFFEE_URL: &str = "https://buymeacoffee.com/njmsaikat";
 const SITE_URL: &str = "https://tidyfold.pages.dev";
 
@@ -3446,18 +4407,48 @@ pub fn open_window(dir: &Path) {
     }
 }
 
+/// Why the last open failed, for the window to say (opening happens off its thread).
+static OPEN_FAILED: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+/// The window, for threads that need to wake it.
+pub static WINDOW: std::sync::OnceLock<egui::Context> = std::sync::OnceLock::new();
+
+/// The message for an open that failed since the last call, if any.
+pub fn open_failure() -> Option<String> {
+    OPEN_FAILED.lock().unwrap_or_else(|e| e.into_inner()).take()
+}
+
 pub fn open_path(path: &Path) {
     #[cfg(target_os = "windows")]
     let r = {
         // Through explorer, never `cmd /C start`: cmd would run `&` in a file name as a command.
-        std::process::Command::new("explorer.exe").arg(path).spawn()
+        // Quoted as one argument: explorer splits an unquoted path at commas.
+        use std::os::windows::process::CommandExt;
+        std::process::Command::new("explorer.exe").raw_arg(format!("\"{}\"", path.display())).spawn()
     };
     #[cfg(target_os = "macos")]
-    let r = std::process::Command::new("open").arg(path).spawn();
+    let r = std::process::Command::new("open").arg(path).stderr(std::process::Stdio::null()).spawn();
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-    let r = std::process::Command::new("xdg-open").arg(path).spawn();
-    if let Err(e) = r {
-        eprintln!("couldn't open {}: {e}", path.display());
+    let r = std::process::Command::new("xdg-open").arg(path).stderr(std::process::Stdio::null()).spawn();
+    let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
+    let fail = |text: String| *OPEN_FAILED.lock().unwrap_or_else(|e| e.into_inner()) = Some(text);
+    match r {
+        Err(_) => fail(format!("Couldn't open “{name}”: no program here opens files")),
+        // explorer.exe reports nothing useful in its exit code; the others say when no app
+        // handles the file.
+        Ok(mut child) if !cfg!(windows) => {
+            std::thread::spawn(move || {
+                if child.wait().is_ok_and(|s| !s.success()) {
+                    fail(format!("No app is set up to open “{name}”. Try Open with…"));
+                    // Wake the window so it says so now, not at the next mouse move.
+                    if let Some(ctx) = WINDOW.get() {
+                        ctx.request_repaint();
+                    }
+                }
+            });
+        }
+        Ok(mut child) => {
+            std::thread::spawn(move || child.wait());
+        }
     }
 }
 
@@ -3469,22 +4460,61 @@ pub fn paint_thumb(painter: &egui::Painter, area: Rect, tex: &egui::TextureHandl
     let r = Rect::from_center_size(area.center(), size * scale);
     let round = CornerRadius::same(if area.height() > 30.0 { 6 } else { 3 });
     let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+    // A light backing: a dark logo on a transparent background would vanish into the dark theme
+    // and look like an empty box. Photos cover it completely.
+    painter.rect_filled(r, round, Color32::from_gray(228));
     painter.add(egui::epaint::RectShape::filled(r, round, Color32::WHITE).with_texture(tex.id(), uv));
     painter.rect_stroke(r, round, Stroke::new(1.0, p.line), egui::StrokeKind::Outside);
     r
 }
 
-fn section(ui: &mut egui::Ui, p: &Pal, title: &str) {
-    ui.add_space(2.0);
-    ui.horizontal(|ui| {
-        ui.add_space(8.0);
-        ui.label(RichText::new(title).size(10.5).color(p.muted).strong());
-    });
+/// A sidebar section's title: a click folds or opens it. True when it's open.
+fn section(ui: &mut egui::Ui, p: &Pal, title: &str, folded: &mut u8, bit: u8) -> bool {
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 25.0), Sense::click());
+    if resp.clicked() {
+        *folded ^= 1 << bit;
+    }
+    let open = *folded & (1 << bit) == 0;
+    let color = if resp.hovered() { p.text } else { p.muted };
+    let at = pos2(rect.left() + 9.0, rect.center().y + 3.0);
+    ui.painter().text(at, Align2::LEFT_CENTER, title, FontId::proportional(10.5), color);
+    let faint = if open && !resp.hovered() { color.gamma_multiply(0.55) } else { color };
+    icons::chevron(ui.painter(), pos2(rect.right() - 14.0, at.y), open, faint);
+    resp.on_hover_text(if open { "Click to fold" } else { "Click to open" });
+    open
+}
+
+/// A button under Clean for one of the optional screens.
+fn side_tile(ui: &mut egui::Ui, p: &Pal, width: f32, selected: bool, color: Color32, label: &str) -> bool {
+    let (rect, resp) = ui.allocate_exact_size(vec2(width, 34.0), Sense::click());
+    let fill = if selected {
+        p.accent_soft
+    } else if resp.hovered() {
+        p.hover
+    } else {
+        p.card
+    };
+    let edge = Stroke::new(1.0, if selected { p.accent } else { p.line });
+    ui.painter().rect(rect, CornerRadius::same(9), fill, edge, egui::StrokeKind::Inside);
+    let icon = Rect::from_center_size(rect.left_center() + vec2(20.0, 0.0), vec2(20.0, 16.0));
+    ui.painter().rect_filled(icon, CornerRadius::same(4), color);
+    let c = icon.center();
+    let shape = if label == "Movies" {
+        // a screen with a play mark
+        vec![c + vec2(-2.8, -4.2), c + vec2(4.4, 0.0), c + vec2(-2.8, 4.2)]
+    } else {
+        // a picture: a hill, and the sun
+        ui.painter().circle_filled(c + vec2(4.5, -3.2), 1.8, Color32::WHITE);
+        vec![c + vec2(-7.5, 5.5), c + vec2(-1.5, -2.5), c + vec2(4.5, 5.5)]
+    };
+    ui.painter().add(egui::Shape::convex_polygon(shape, Color32::WHITE, Stroke::NONE));
+    ui.painter().text(rect.left_center() + vec2(37.0, 0.0), Align2::LEFT_CENTER, label, FontId::proportional(13.5), p.text);
+    resp.clicked()
 }
 
 /// One sidebar row: coloured marker, label, and an optional quiet value on the right.
-fn side_item(ui: &mut egui::Ui, p: &Pal, selected: bool, color: Color32, label: &str, right: &str) -> bool {
-    side_row(ui, p, selected, color, label, right).clicked()
+fn side_item(ui: &mut egui::Ui, p: &Pal, selected: bool, mark: Mark, color: Color32, label: &str, right: &str) -> bool {
+    side_row(ui, p, selected, mark, color, label, right).clicked()
 }
 
 /// A thin bar along the bottom of a drive's row: how full it is (red past 90%).
@@ -3496,28 +4526,26 @@ fn usage_line(ui: &egui::Ui, p: &Pal, row: Rect, total: u64, free: u64) {
     ui.painter().rect_filled(fill, CornerRadius::same(1), if frac > 0.9 { p.danger } else { p.accent.gamma_multiply(0.8) });
 }
 
-fn side_row(ui: &mut egui::Ui, p: &Pal, selected: bool, color: Color32, label: &str, right: &str) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::click());
+fn side_row(ui: &mut egui::Ui, p: &Pal, selected: bool, mark: Mark, color: Color32, label: &str, right: &str) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 27.0), Sense::click());
     let painter = ui.painter();
     if selected {
         painter.rect_filled(rect, CornerRadius::same(8), p.accent_soft);
     } else if resp.hovered() {
         painter.rect_filled(rect, CornerRadius::same(8), p.hover);
     }
-    icons::dot(painter, rect.left_center() + vec2(16.0, 0.0), color);
+    icons::mark(painter, rect.left_center() + vec2(17.0, 0.0), 15.0, mark, color);
     let text_color = if selected { p.text } else { p.text.gamma_multiply(0.92) };
-    let right_w = if right.is_empty() { 8.0 } else { 62.0 };
-    let clip = Rect::from_min_max(pos2(rect.left() + 28.0, rect.top()), pos2(rect.right() - right_w, rect.bottom()));
-    painter.with_clip_rect(clip).text(
-        rect.left_center() + vec2(32.0, 0.0),
-        Align2::LEFT_CENTER,
-        label,
-        FontId::proportional(13.5),
-        text_color,
-    );
-    if !right.is_empty() {
-        painter.text(rect.right_center() - vec2(8.0, 0.0), Align2::RIGHT_CENTER, right, FontId::proportional(11.0), p.muted);
-    }
+    // The label gets all the room the text on the right leaves, and ends in "…" when it's longer.
+    let right_w = if right.is_empty() || rect.width() < 150.0 {
+        0.0
+    } else {
+        painter.text(rect.right_center() - vec2(8.0, 0.0), Align2::RIGHT_CENTER, right, FontId::proportional(11.0), p.muted).width() + 8.0
+    };
+    let mut job = egui::text::LayoutJob::simple_singleline(label.to_owned(), FontId::proportional(13.5), text_color);
+    job.wrap = egui::text::TextWrapping::truncate_at_width((rect.width() - 40.0 - right_w).max(0.0));
+    let text = painter.layout_job(job);
+    painter.galley(rect.left_center() + vec2(32.0, -text.size().y / 2.0), text, text_color);
     resp
 }
 
@@ -3608,17 +4636,176 @@ fn background_menu(ui: &mut egui::Ui, can_paste: bool, in_folder: bool, actions:
     }
 }
 
-fn modal(ctx: &egui::Context, id: &str, add: impl FnOnce(&mut egui::Ui)) {
-    egui::Window::new(id).title_bar(false).collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, [0.0, -40.0]).show(
-        ctx,
-        |ui| {
-            ui.set_min_width(340.0);
-            add(ui);
-        },
-    );
+/// A dialog that blocks the window behind it: clicks there do nothing while it's open (a
+/// sidebar click under "New folder" used to change where the folder would go).
+pub fn modal(ctx: &egui::Context, id: &str, add: impl FnOnce(&mut egui::Ui)) {
+    let p = theme::pal(ctx);
+    // A shade away from the cards inside, with room around the edges.
+    let fill = if ctx.theme() == egui::Theme::Dark { p.panel } else { p.bg };
+    let shown = appear(ctx, egui::Id::unique(("modal-in", id)), 0, 0.2);
+    let frame = Frame::popup(&ctx.global_style())
+        .fill(fill.gamma_multiply(shown))
+        .stroke(Stroke::new(1.0, p.line.gamma_multiply(shown)))
+        .corner_radius(CornerRadius::same(14))
+        .inner_margin(Margin::same(20));
+    egui::Modal::new(egui::Id::unique(("modal", id))).frame(frame).show(ctx, |ui| {
+        ui.set_min_width(340.0);
+        ui.set_opacity(shown);
+        add(ui);
+    });
 }
 
-fn buttons(ui: &mut egui::Ui, p: &Pal, ok_label: &str) -> (bool, bool) {
+/// 0 to 1 while something comes into view, quick at first and settling softly. It starts over
+/// when `key` changes, or when it wasn't drawn on the last frame; at rest it asks for nothing.
+pub fn appear(ctx: &egui::Context, id: egui::Id, key: u64, secs: f32) -> f32 {
+    let secs = theme::anim(secs);
+    let (now, frame) = (ctx.input(|i| i.time), ctx.cumulative_frame_nr());
+    let start = ctx.data_mut(|d| {
+        let (start, k, seen) = d.get_temp::<(f64, u64, u64)>(id).unwrap_or((now, key, frame));
+        let start = if k != key || frame > seen + 1 { now } else { start };
+        d.insert_temp(id, (start, key, frame));
+        start
+    });
+    if secs <= 0.0 {
+        return 1.0;
+    }
+    let t = ((now - start) as f32 / secs).clamp(0.0, 1.0);
+    if t < 1.0 {
+        ctx.request_repaint();
+    }
+    1.0 - (1.0 - t).powi(3)
+}
+
+/// A rounded group of settings rows, like System Settings.
+fn card(ui: &mut egui::Ui, p: &Pal, add: impl FnOnce(&mut egui::Ui)) {
+    Frame::new()
+        .fill(p.card)
+        .stroke(Stroke::new(1.0, p.line))
+        .corner_radius(CornerRadius::same(10))
+        .inner_margin(Margin::symmetric(16, 0))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            add(ui);
+        });
+}
+
+/// One setting: its name and a short hint on the left, its control on the right, a thin line
+/// above every row but the first.
+fn row(ui: &mut egui::Ui, p: &Pal, first: bool, title: &str, hint: &str, control: impl FnOnce(&mut egui::Ui)) {
+    if !first {
+        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
+        ui.painter().hline(r.x_range(), r.center().y, Stroke::new(1.0, p.line));
+    }
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 54.0), Sense::hover());
+    let at = r.left_center();
+    ui.painter().text(at - vec2(0.0, 9.0), Align2::LEFT_CENTER, title, FontId::proportional(14.0), p.text);
+    ui.painter().text(at + vec2(0.0, 10.0), Align2::LEFT_CENTER, hint, FontId::proportional(12.0), p.muted);
+    ui.scope_builder(egui::UiBuilder::new().max_rect(r).layout(Layout::right_to_left(Align::Center)), control);
+}
+
+/// An on/off switch.
+fn toggle(ui: &mut egui::Ui, p: &Pal, on: &mut bool) -> bool {
+    let (r, resp) = ui.allocate_exact_size(vec2(40.0, 23.0), Sense::click());
+    if resp.clicked() {
+        *on = !*on;
+    }
+    let t = ui.ctx().animate_bool_with_time(resp.id, *on, theme::anim(0.14));
+    let off = if ui.visuals().dark_mode { Color32::from_gray(78) } else { Color32::from_gray(206) };
+    ui.painter().rect_filled(r, CornerRadius::same(12), off.lerp_to_gamma(p.accent_deep, t));
+    let x = egui::lerp(r.left() + 11.5..=r.right() - 11.5, t);
+    ui.painter().circle_filled(pos2(x, r.center().y + 0.6), 9.6, Color32::from_black_alpha(40));
+    ui.painter().circle_filled(pos2(x, r.center().y), 9.5, Color32::WHITE);
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}
+
+/// A row of joined buttons, one of them chosen.
+pub fn segmented<T: PartialEq + Copy>(ui: &mut egui::Ui, p: &Pal, salt: &str, value: &mut T, choices: &[(T, &str)]) -> bool {
+    let font = FontId::proportional(13.0);
+    let galleys: Vec<_> = choices.iter().map(|(_, l)| ui.painter().layout_no_wrap(l.to_string(), font.clone(), p.text)).collect();
+    let widths: Vec<f32> = galleys.iter().map(|g| (g.size().x + 26.0).max(54.0)).collect();
+    let (r, _) = ui.allocate_exact_size(vec2(widths.iter().sum::<f32>() + 4.0, 30.0), Sense::hover());
+    let dark = ui.visuals().dark_mode;
+    ui.painter().rect_filled(r, CornerRadius::same(8), if dark { Color32::from_gray(38) } else { p.hover });
+    // The chosen button's chip slides over to a new choice.
+    if let Some(i) = choices.iter().position(|(v, _)| v == value) {
+        let slide = |what: &str, to: f32| ui.ctx().animate_value_with_time(egui::Id::unique((salt, what)), to, theme::anim(0.16));
+        let (off, w) = (slide("x", widths[..i].iter().sum()), slide("w", widths[i]));
+        let chip = Rect::from_min_size(pos2(r.left() + 2.0 + off, r.top() + 2.0), vec2(w, 26.0));
+        let fill = if dark { Color32::from_rgb(0x4a, 0x50, 0x42) } else { Color32::WHITE };
+        let shade = Color32::from_black_alpha(if dark { 60 } else { 22 });
+        ui.painter().rect_filled(chip.translate(vec2(0.0, 0.8)), CornerRadius::same(6), shade);
+        ui.painter().rect_filled(chip, CornerRadius::same(6), fill);
+    }
+    let mut x = r.left() + 2.0;
+    let mut changed = false;
+    for (i, ((v, label), w)) in choices.iter().zip(&widths).enumerate() {
+        let seg = Rect::from_min_size(pos2(x, r.top() + 2.0), vec2(*w, 26.0));
+        x += w;
+        let resp = ui.interact(seg, egui::Id::unique((salt, i)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+        let chosen = *value == *v;
+        if resp.clicked() && !chosen {
+            *value = *v;
+            changed = true;
+        }
+        if !chosen && i > 0 && *value != choices[i - 1].0 {
+            // A faint divider between two buttons that aren't chosen.
+            ui.painter().vline(seg.left(), seg.y_range().shrink(6.0), Stroke::new(1.0, p.line));
+        }
+        let color = if chosen || resp.hovered() { p.text } else { p.muted };
+        ui.painter().text(seg.center(), Align2::CENTER_CENTER, *label, font.clone(), color);
+    }
+    changed
+}
+
+/// A small picture of the window in a theme, to pick it by.
+fn theme_tile(ui: &mut egui::Ui, p: &Pal, look: crate::settings::Look, name: &str, chosen: bool) -> bool {
+    use crate::settings::Look;
+    let (r, resp) = ui.allocate_exact_size(vec2(146.0, 112.0), Sense::click());
+    let pic = Rect::from_min_size(r.min + vec2(3.0, 3.0), vec2(140.0, 80.0));
+    let mini = |painter: &egui::Painter, q: &Pal| {
+        painter.rect_filled(pic, CornerRadius::same(7), q.bg);
+        let side = Rect::from_min_max(pic.min, pos2(pic.left() + 40.0, pic.bottom()));
+        painter.rect_filled(side, CornerRadius { nw: 7, sw: 7, ne: 0, se: 0 }, q.panel);
+        for k in 0..4 {
+            let y = pic.top() + 14.0 + k as f32 * 11.0;
+            let w = if k == 0 { 24.0 } else { 18.0 + (k % 2) as f32 * 6.0 };
+            painter.rect_filled(
+                Rect::from_min_size(pos2(side.left() + 7.0, y), vec2(w, 4.0)),
+                CornerRadius::same(2),
+                if k == 1 { q.accent } else { q.line },
+            );
+        }
+        for k in 0..6 {
+            let (cx, cy) = ((k % 3) as f32, (k / 3) as f32);
+            let at = pos2(side.right() + 12.0 + cx * 30.0, pic.top() + 14.0 + cy * 30.0);
+            painter.rect_filled(Rect::from_min_size(at, vec2(20.0, 15.0)), CornerRadius::same(3), q.folder);
+            painter.rect_filled(Rect::from_min_size(at + vec2(2.0, 19.0), vec2(16.0, 3.0)), CornerRadius::same(1), q.line);
+        }
+    };
+    let painter = ui.painter();
+    match look {
+        Look::Light => mini(painter, &theme::LIGHT),
+        Look::Dark => mini(painter, &theme::DARK),
+        Look::System => {
+            let half = pic.center().x;
+            mini(&painter.with_clip_rect(Rect::from_min_max(pic.min, pos2(half, pic.bottom()))), &theme::LIGHT);
+            mini(&painter.with_clip_rect(Rect::from_min_max(pos2(half, pic.top()), pic.max)), &theme::DARK);
+        }
+    }
+    let ring = if chosen {
+        Stroke::new(2.5, p.accent)
+    } else if resp.hovered() {
+        Stroke::new(1.0, p.muted)
+    } else {
+        Stroke::new(1.0, p.line)
+    };
+    painter.rect_stroke(pic.expand(if chosen { 2.0 } else { 0.0 }), CornerRadius::same(9), ring, egui::StrokeKind::Outside);
+    let label = FontId::proportional(13.0);
+    painter.text(pos2(r.center().x, pic.bottom() + 17.0), Align2::CENTER_CENTER, name, label, if chosen { p.text } else { p.muted });
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}
+
+pub fn buttons(ui: &mut egui::Ui, p: &Pal, ok_label: &str) -> (bool, bool) {
     let mut out = (false, false);
     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
         let size = vec2(96.0, 30.0);
@@ -3631,6 +4818,19 @@ fn buttons(ui: &mut egui::Ui, p: &Pal, ok_label: &str) -> (bool, bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every symbol the window draws as text must be in egui's bundled fonts, or it shows as an
+    /// empty box (it did: the toast's ✕).
+    #[test]
+    fn symbols_are_in_the_fonts() {
+        let ctx = egui::Context::default();
+        let mut out = ctx.run_ui(Default::default(), |_| {});
+        out.textures_delta.clear();
+        let text = "›•…·“”×–—é";
+        let missing: String = ctx.fonts_mut(|f| text.chars().filter(|&c| !f.has_glyph(&FontId::proportional(13.0), c)).collect());
+        ctx.tex_manager().write().take_delta().clear();
+        assert!(missing.is_empty(), "not in the fonts: {missing}");
+    }
 
     #[test]
     fn labels() {

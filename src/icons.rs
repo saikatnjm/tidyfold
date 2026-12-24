@@ -3,6 +3,18 @@ use crate::kinds::Kind;
 use crate::theme::{self, Pal};
 use eframe::egui::{self, pos2, vec2, Align2, Color32, CornerRadius, FontId, Painter, Rect, Shape, Stroke};
 
+/// The app's icon sizes. Every file icon uses one of these, so none looks out of place.
+/// One-line rows: the file list, folder tiles, dialogs' lists.
+pub const LINE: f32 = 22.0;
+/// Two-line rows: apps, the Trash, the Safe folder, Clean.
+pub const ROW: f32 = 32.0;
+/// Small previews of what's in a folder, and a picture still loading.
+pub const PEEK: f32 = 40.0;
+/// The grid of files, and a dialog's own icon.
+pub const TILE: f32 = 56.0;
+/// The largest: one file on its own, in the side panel or Quick Look.
+pub const LARGE: f32 = 72.0;
+
 /// Draws the icon for `kind` filling `rect` (best square-ish).
 pub fn paint(painter: &Painter, rect: Rect, kind: Kind, ext: &str, p: &Pal) {
     let s = rect.width().min(rect.height());
@@ -64,10 +76,131 @@ fn page(painter: &Painter, r: Rect, kind: Kind, ext: &str, p: &Pal) {
     }
 }
 
-/// A small rounded square with a dot: the sidebar's marker for a place or category.
-pub fn dot(painter: &Painter, center: egui::Pos2, color: Color32) {
-    painter.rect_filled(Rect::from_center_size(center, vec2(14.0, 14.0)), CornerRadius::same(4), color.linear_multiply(0.22));
-    painter.circle_filled(center, 3.5, color);
+/// Small line icons that say what a place or list is, in the sidebar and on the Clean screen.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Mark {
+    Home,
+    Desktop,
+    Document,
+    Download,
+    Picture,
+    Music,
+    Film,
+    Computer,
+    Drive,
+    Folder,
+    Apps,
+    Lock,
+    Bin,
+    Clock,
+    Screenshot,
+    Box,
+    Copies,
+    Large,
+}
+
+/// Draws `m` in a square `size` wide around `c`.
+pub fn mark(painter: &Painter, c: egui::Pos2, size: f32, m: Mark, color: Color32) {
+    let u = size / 16.0;
+    let st = Stroke::new((1.4 * u).max(1.3), color);
+    let at = |x: f32, y: f32| c + vec2(x * u, y * u);
+    let line = |pts: &[(f32, f32)]| _ = painter.add(Shape::line(pts.iter().map(|&(x, y)| at(x, y)).collect(), st));
+    let closed = |pts: &[(f32, f32)]| _ = painter.add(Shape::closed_line(pts.iter().map(|&(x, y)| at(x, y)).collect(), st));
+    let frame = |x: f32, y: f32, w: f32, h: f32, round: f32| {
+        let r = Rect::from_min_size(at(x, y), vec2(w * u, h * u));
+        painter.rect_stroke(r, round * u, st, egui::StrokeKind::Middle);
+    };
+    let dot = |x: f32, y: f32, r: f32| _ = painter.circle_filled(at(x, y), r * u, color);
+    match m {
+        Mark::Home => {
+            line(&[(-7.0, 0.0), (0.0, -6.5), (7.0, 0.0)]);
+            line(&[(-5.0, -1.5), (-5.0, 6.0), (5.0, 6.0), (5.0, -1.5)]);
+            line(&[(-1.6, 6.0), (-1.6, 2.0), (1.6, 2.0), (1.6, 6.0)]);
+        }
+        Mark::Desktop => {
+            frame(-7.0, -6.0, 14.0, 9.0, 1.5);
+            line(&[(0.0, 3.0), (0.0, 6.0)]);
+            line(&[(-3.5, 6.0), (3.5, 6.0)]);
+        }
+        Mark::Document => {
+            closed(&[(-5.0, -7.0), (1.5, -7.0), (5.0, -3.5), (5.0, 7.0), (-5.0, 7.0)]);
+            line(&[(-2.3, 0.0), (2.3, 0.0)]);
+            line(&[(-2.3, 3.2), (2.3, 3.2)]);
+        }
+        Mark::Download => {
+            line(&[(0.0, -7.0), (0.0, 2.5)]);
+            line(&[(-3.8, -1.2), (0.0, 2.6), (3.8, -1.2)]);
+            line(&[(-6.5, 3.0), (-6.5, 6.3), (6.5, 6.3), (6.5, 3.0)]);
+        }
+        Mark::Picture => {
+            frame(-7.0, -6.0, 14.0, 12.0, 1.8);
+            dot(3.2, -2.4, 1.4);
+            line(&[(-6.6, 4.0), (-2.4, -0.6), (1.2, 3.2), (3.2, 1.4), (6.6, 4.4)]);
+        }
+        Mark::Music => {
+            line(&[(-2.6, 4.8), (-2.6, -5.0), (5.4, -6.6), (5.4, 3.2)]);
+            dot(-4.4, 4.9, 2.2);
+            dot(3.6, 3.3, 2.2);
+        }
+        Mark::Film => {
+            frame(-7.0, -5.5, 14.0, 11.0, 1.8);
+            let play = vec![at(-1.8, -3.0), at(3.2, 0.0), at(-1.8, 3.0)];
+            painter.add(Shape::convex_polygon(play, color, Stroke::NONE));
+        }
+        Mark::Computer => {
+            frame(-5.5, -5.5, 11.0, 7.5, 1.2);
+            line(&[(-7.5, 5.0), (7.5, 5.0)]);
+        }
+        Mark::Drive => {
+            frame(-7.0, -4.5, 14.0, 9.0, 1.8);
+            line(&[(-7.0, 0.8), (7.0, 0.8)]);
+            dot(4.0, 2.7, 0.9);
+        }
+        Mark::Folder => {
+            closed(&[(-7.0, -5.0), (-2.0, -5.0), (-0.2, -3.0), (7.0, -3.0), (7.0, 5.5), (-7.0, 5.5)]);
+        }
+        Mark::Apps => {
+            for (x, y) in [(-6.3, -6.3), (1.0, -6.3), (-6.3, 1.0), (1.0, 1.0)] {
+                frame(x, y, 5.3, 5.3, 1.3);
+            }
+        }
+        Mark::Lock => {
+            frame(-5.5, -1.0, 11.0, 7.5, 1.6);
+            line(&[(-3.3, -1.0), (-3.3, -3.6), (-2.2, -5.9), (0.0, -6.8), (2.2, -5.9), (3.3, -3.6), (3.3, -1.0)]);
+            dot(0.0, 2.7, 1.2);
+        }
+        Mark::Bin => {
+            line(&[(-6.3, -4.3), (6.3, -4.3)]);
+            line(&[(-2.4, -4.3), (-2.4, -6.7), (2.4, -6.7), (2.4, -4.3)]);
+            line(&[(-4.8, -4.3), (-4.0, 6.8), (4.0, 6.8), (4.8, -4.3)]);
+        }
+        Mark::Clock => {
+            painter.circle_stroke(c, 6.6 * u, st);
+            line(&[(0.0, -3.8), (0.0, 0.3), (2.8, 1.9)]);
+        }
+        Mark::Screenshot => {
+            for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+                line(&[(x * 6.5, y * 2.8), (x * 6.5, y * 6.0), (x * 3.0, y * 6.0)]);
+            }
+            dot(0.0, 0.0, 1.7);
+        }
+        Mark::Box => {
+            frame(-6.8, -6.0, 13.6, 4.0, 1.0);
+            line(&[(-5.6, -2.0), (-5.6, 6.2), (5.6, 6.2), (5.6, -2.0)]);
+            line(&[(-1.8, 1.0), (1.8, 1.0)]);
+        }
+        Mark::Copies => {
+            frame(-6.5, -3.0, 9.0, 9.5, 1.5);
+            line(&[(-3.2, -6.2), (6.0, -6.2), (6.0, 3.4)]);
+        }
+        Mark::Large => {
+            // small, medium, large
+            for (x, h) in [(-4.8, 4.0), (0.0, 8.0), (4.8, 12.5)] {
+                let r = Rect::from_min_max(at(x - 1.6, 6.3 - h), at(x + 1.6, 6.3));
+                painter.rect_filled(r, 1.0 * u, color);
+            }
+        }
+    }
 }
 
 /// Simple drawn glyphs for toolbar buttons, so they look the same on every OS.
@@ -81,6 +214,14 @@ pub enum Glyph {
     Refresh,
     Search,
     Info,
+    /// A window with its left part marked off.
+    Sidebar,
+    /// Settings: three sliders.
+    Sliders,
+    /// Rust's cog, for "Native Rust".
+    Cog,
+    /// The Safe folder's padlock.
+    Lock,
 }
 
 pub fn glyph(painter: &Painter, rect: Rect, g: Glyph, color: Color32) {
@@ -105,14 +246,28 @@ pub fn glyph(painter: &Painter, rect: Rect, g: Glyph, color: Color32) {
         Glyph::List => {
             for k in -1..=1 {
                 let y = c.y + k as f32 * s * 0.7;
-                painter.line_segment([pos2(c.x - s, y), pos2(c.x + s, y)], st);
+                painter.line_segment([pos2(c.x - s * 0.9, y), pos2(c.x + s * 0.9, y)], st);
             }
+        }
+        Glyph::Lock => {
+            let body = Rect::from_center_size(c + vec2(0.0, s * 0.45), vec2(s * 1.7, s * 1.3));
+            painter.rect_filled(body, CornerRadius::same((s * 0.28) as u8), color);
+            let st = Stroke::new((s * 0.24).max(1.6), color);
+            let top = c.y - s * 0.45;
+            let mut arch = vec![pos2(c.x - s * 0.5, body.top())];
+            arch.extend((0..=12).map(|k| {
+                let a = std::f32::consts::PI * (1.0 + k as f32 / 12.0);
+                pos2(c.x + a.cos() * s * 0.5, top + a.sin() * s * 0.5)
+            }));
+            arch.push(pos2(c.x + s * 0.5, body.top()));
+            painter.add(Shape::line(arch, st));
         }
         Glyph::Refresh => {
             let pts: Vec<_> = (0..=20)
                 .map(|i| {
                     let a = 0.6 + i as f32 / 20.0 * 5.0;
-                    c + vec2(a.cos(), a.sin()) * s
+                    // a circle looks bigger than lines of the same width
+                    c + vec2(a.cos(), a.sin()) * s * 0.84
                 })
                 .collect();
             let end = *pts.last().unwrap_or(&c);
@@ -120,13 +275,36 @@ pub fn glyph(painter: &Painter, rect: Rect, g: Glyph, color: Color32) {
             painter.add(Shape::line(vec![end + vec2(-s * 0.45, -s * 0.15), end, end + vec2(s * 0.1, -s * 0.5)], st));
         }
         Glyph::Info => {
-            painter.circle_stroke(c, s * 1.05, st);
-            painter.circle_filled(c - vec2(0.0, s * 0.5), 1.4, color);
-            painter.line_segment([c - vec2(0.0, s * 0.12), c + vec2(0.0, s * 0.6)], st);
+            painter.circle_stroke(c, s * 0.92, st);
+            painter.circle_filled(c - vec2(0.0, s * 0.42), 1.2, color);
+            painter.line_segment([c - vec2(0.0, s * 0.08), c + vec2(0.0, s * 0.5)], st);
         }
         Glyph::Search => {
             painter.circle_stroke(c - vec2(s * 0.25, s * 0.25), s * 0.65, st);
             painter.line_segment([c + vec2(s * 0.22, s * 0.22), c + vec2(s * 0.85, s * 0.85)], st);
+        }
+        Glyph::Sidebar => {
+            let r = Rect::from_center_size(c, vec2(s * 1.9, s * 1.5));
+            painter.rect_stroke(r, 2.5, st, eframe::egui::StrokeKind::Middle);
+            let x = r.left() + r.width() * 0.36;
+            painter.line_segment([pos2(x, r.top()), pos2(x, r.bottom())], st);
+        }
+        Glyph::Sliders => {
+            for (row, knob) in [(-0.7f32, 0.45f32), (0.0, -0.4), (0.7, 0.15)] {
+                let y = c.y + row * s;
+                painter.line_segment([pos2(c.x - s, y), pos2(c.x + s, y)], st);
+                painter.circle_filled(pos2(c.x + knob * s, y), s * 0.26, color);
+            }
+        }
+        Glyph::Cog => {
+            // Teeth around a ring, like Rust's logo.
+            for k in 0..8 {
+                let a = k as f32 * std::f32::consts::TAU / 8.0;
+                let d = vec2(a.cos(), a.sin());
+                painter.line_segment([c + d * s * 0.8, c + d * s * 1.15], Stroke::new(2.0, color));
+            }
+            painter.circle_stroke(c, s * 0.8, st);
+            painter.circle_filled(c, s * 0.28, color);
         }
     }
 }

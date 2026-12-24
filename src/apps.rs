@@ -48,6 +48,11 @@ pub struct AppInfo {
     pub source: Source,
     /// File types it says it opens (Linux), for "Open with".
     pub mimes: Vec<String>,
+    /// Another app from the same package comes earlier in the list and already counts its
+    /// size, so totals skip this one.
+    pub shared: bool,
+    /// The other apps that uninstalling this one removes too.
+    pub also: Vec<String>,
 }
 
 impl AppInfo {
@@ -67,7 +72,91 @@ impl AppInfo {
 pub fn list() -> Vec<AppInfo> {
     let mut apps = imp::list();
     apps.sort_by(|a, b| b.size.unwrap_or(0).cmp(&a.size.unwrap_or(0)).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+    link_shared(&mut apps);
     apps
+}
+
+/// One package can bring several apps: count its size once, and say what else goes with it.
+fn link_shared(apps: &mut [AppInfo]) {
+    let owned = |s: &Source| matches!(s, Source::Package(_) | Source::Flatpak { .. } | Source::Snap(_));
+    for i in 0..apps.len() {
+        if !owned(&apps[i].source) {
+            continue;
+        }
+        let (before, rest) = apps.split_at(i);
+        let source = &rest[0].source;
+        let shared = before.iter().any(|a| a.source == *source);
+        let also = apps.iter().enumerate().filter(|(j, a)| *j != i && a.source == *source).map(|(_, a)| a.name.clone()).collect();
+        apps[i].shared = shared;
+        apps[i].also = also;
+    }
+    // Parts of the desktop itself are never offered for removal: taking one out can take the
+    // whole desktop with it.
+    for a in apps {
+        if matches!(&a.source, Source::Package(p) if part_of_desktop(p)) {
+            a.source = Source::Other;
+            a.also.clear();
+        }
+    }
+}
+
+fn part_of_desktop(package: &str) -> bool {
+    const PARTS: &[&str] = &[
+        // Ubuntu and GNOME
+        "ubuntu-desktop",
+        "ubuntu-desktop-minimal",
+        "ubuntu-session",
+        "ubuntu-settings",
+        "gdm3",
+        "gnome-shell",
+        "gnome-session",
+        "gnome-session-bin",
+        "gnome-settings-daemon",
+        "gnome-control-center",
+        "gnome-menus",
+        "gnome-terminal",
+        "nautilus",
+        "software-properties-common",
+        "software-properties-gtk",
+        "software-properties-qt",
+        "update-manager",
+        "update-notifier",
+        "ubuntu-drivers-common",
+        "ubuntu-release-upgrader-gtk",
+        "ubuntu-release-upgrader-qt",
+        "language-selector-common",
+        "language-selector-gnome",
+        "snapd",
+        "xorg",
+        "yelp",
+        "zenity",
+        // KDE
+        "sddm",
+        "systemsettings",
+        "dolphin",
+        "konsole",
+        "kde-cli-tools",
+        "khelpcenter",
+        "kinfocenter",
+        "kmenuedit",
+        "kwin-x11",
+        "kwin-wayland",
+        "powerdevil",
+        // Xfce, Cinnamon, MATE
+        "lightdm",
+        "xfce4-panel",
+        "xfce4-session",
+        "xfce4-settings",
+        "xfce4-terminal",
+        "xfdesktop4",
+        "xfwm4",
+        "thunar",
+        "cinnamon",
+        "nemo",
+        "mate-panel",
+        "caja",
+    ];
+    PARTS.contains(&package) || package.starts_with("plasma-")
 }
 
 /// The apps that say they open `file`, best guess first. Linux asks `xdg-mime` for the file's
@@ -174,7 +263,7 @@ mod imp {
         let (owners, sizes) = dpkg();
         let mut seen = HashSet::new();
         let mut apps = Vec::new();
-        for dir in &dirs {
+        for (at, dir) in dirs.iter().enumerate() {
             let Ok(rd) = fs::read_dir(dir.join("applications")) else { continue };
             let mut files: Vec<PathBuf> =
                 rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "desktop")).collect();
@@ -192,25 +281,43 @@ mod imp {
                     continue;
                 }
                 let Some(name) = e.get("Name").cloned() else { continue };
-                let (source, size) = if let Some(fid) = e.get("X-Flatpak") {
-                    let user = path.starts_with(crate::places::home());
-                    let root =
-                        if user { crate::places::home().join(".local/share/flatpak/app") } else { PathBuf::from("/var/lib/flatpak/app") };
-                    (Source::Flatpak { id: fid.clone(), user }, Some(crate::fsops::tree_size(&root.join(fid)).0))
-                } else if let Some(snap) = e.get("X-SnapInstanceName") {
-                    (Source::Snap(snap.clone()), snap_size(snap))
-                } else if let Some(pkg) = owners.get(&path).or_else(|| fs::canonicalize(&path).ok().and_then(|c| owners.get(&c))) {
-                    (Source::Package(pkg.clone()), sizes.get(pkg).copied())
-                } else {
-                    (Source::Other, None)
-                };
+                // A user's own copy of an entry belongs to no package: ask the ones it hides.
+                let (source, size) = owner(&path, &e, &owners, &sizes)
+                    .or_else(|| {
+                        dirs[at + 1..].iter().find_map(|d| {
+                            let hidden = d.join("applications").join(&id);
+                            let text = fs::read_to_string(&hidden).ok()?;
+                            owner(&hidden, &entry(&text), &owners, &sizes)
+                        })
+                    })
+                    .unwrap_or((Source::Other, None));
                 let icon = e.get("Icon").and_then(|i| find_icon(i, &dirs));
                 let mimes =
                     e.get("MimeType").map(|m| m.split(';').filter(|x| !x.is_empty()).map(str::to_string).collect()).unwrap_or_default();
-                apps.push(AppInfo { name, path, icon, size, source, mimes });
+                apps.push(AppInfo { name, path, icon, size, source, mimes, shared: false, also: Vec::new() });
             }
         }
         apps
+    }
+
+    /// Who installed this entry (Flatpak, Snap or a package) and how big it is.
+    fn owner(
+        path: &Path,
+        e: &HashMap<String, String>,
+        owners: &HashMap<PathBuf, String>,
+        sizes: &HashMap<String, u64>,
+    ) -> Option<(Source, Option<u64>)> {
+        if let Some(id) = e.get("X-Flatpak") {
+            let mine = crate::places::home().join(".local/share/flatpak/app").join(id);
+            let user = mine.exists();
+            let root = if user { mine } else { Path::new("/var/lib/flatpak/app").join(id) };
+            Some((Source::Flatpak { id: id.clone(), user }, Some(crate::fsops::tree_size(&root).0)))
+        } else if let Some(snap) = e.get("X-SnapInstanceName") {
+            Some((Source::Snap(snap.clone()), snap_size(snap)))
+        } else {
+            let pkg = owners.get(path).or_else(|| fs::canonicalize(path).ok().and_then(|c| owners.get(&c)))?;
+            Some((Source::Package(pkg.clone()), sizes.get(pkg).copied()))
+        }
     }
 
     /// Which package owns each file (only `.desktop` files are kept), and each package's
@@ -314,12 +421,45 @@ mod imp {
                 if path.extension().is_some_and(|x| x == "app") {
                     let name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
                     let size = Some(crate::fsops::tree_size(&path).0);
-                    // Quick Look draws a bundle's own icon.
-                    apps.push(AppInfo { name, icon: Some(path.clone()), path, size, source: Source::Bundle, mimes: Vec::new() });
+                    let icon = icon(&path);
+                    let (source, mimes, also) = (Source::Bundle, Vec::new(), Vec::new());
+                    apps.push(AppInfo { name, icon, path, size, source, mimes, shared: false, also });
                 }
             }
         }
         apps
+    }
+
+    /// The bundle's own icon as a PNG. Tidyfold can't draw .icns, so macOS' `sips` converts it
+    /// once into the cache folder.
+    fn icon(app: &std::path::Path) -> Option<PathBuf> {
+        use std::hash::{Hash, Hasher};
+        let resources = app.join("Contents/Resources");
+        // A binary Info.plist reads as no name: take the first .icns then.
+        let named = std::fs::read_to_string(app.join("Contents/Info.plist")).ok().and_then(|t| super::plist_icon(&t));
+        let icns = named.map(|n| resources.join(n)).filter(|p| p.is_file()).or_else(|| {
+            let mut all: Vec<PathBuf> = std::fs::read_dir(&resources).ok()?.flatten().map(|e| e.path()).collect();
+            all.sort();
+            all.into_iter().find(|p| p.extension().is_some_and(|x| x == "icns"))
+        })?;
+        let cache = crate::places::home().join("Library/Caches/tidyfold/app-icons");
+        std::fs::create_dir_all(&cache).ok()?;
+        let mut hash = std::collections::hash_map::DefaultHasher::new();
+        icns.hash(&mut hash);
+        let png = cache.join(format!("{:016x}.png", hash.finish()));
+        let changed = |p: &std::path::Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+        // An update brings a newer icon: convert again then.
+        if png.is_file() && changed(&png) >= changed(&icns) {
+            return Some(png);
+        }
+        let done = std::process::Command::new("sips")
+            .args(["-s", "format", "png", "--resampleHeightWidthMax", "128"])
+            .arg(&icns)
+            .arg("--out")
+            .arg(&png)
+            .output()
+            .is_ok_and(|o| o.status.success());
+        done.then_some(png)
     }
 
     pub fn launch(app: &AppInfo) -> Result<(), String> {
@@ -340,7 +480,13 @@ mod imp {
             r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall",
         ] {
             use std::os::windows::process::CommandExt;
-            let Ok(out) = std::process::Command::new("reg").args(["query", key, "/s"]).creation_flags(0x0800_0000).output() else {
+            // `reg` writes in the console's code page: switch it to UTF-8 first, or names with
+            // é, ® or other scripts come out as �.
+            let Ok(out) = std::process::Command::new("cmd")
+                .raw_arg(format!("/d /c chcp 65001>nul & reg query \"{key}\" /s"))
+                .creation_flags(0x0800_0000)
+                .output()
+            else {
                 continue;
             };
             for app in super::parse_reg(&String::from_utf8_lossy(&out.stdout)) {
@@ -357,6 +503,20 @@ mod imp {
     }
 }
 
+/// The icon file a Mac bundle's text `Info.plist` names, with its `.icns` ending.
+#[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
+fn plist_icon(plist: &str) -> Option<String> {
+    let after = plist.split_once("<key>CFBundleIconFile</key>")?.1;
+    let name = after.trim_start().strip_prefix("<string>")?.split_once("</string>")?.0.trim();
+    if name.is_empty() {
+        None
+    } else if name.ends_with(".icns") {
+        Some(name.to_string())
+    } else {
+        Some(format!("{name}.icns"))
+    }
+}
+
 /// Reads `reg query … /s` output: one block per program, `Name  REG_TYPE  value` lines.
 #[cfg_attr(not(any(windows, test)), allow(dead_code))]
 fn parse_reg(text: &str) -> Vec<AppInfo> {
@@ -368,7 +528,8 @@ fn parse_reg(text: &str) -> Vec<AppInfo> {
             let size = cur.get("EstimatedSize").and_then(|v| u64::from_str_radix(v.trim_start_matches("0x"), 16).ok()).map(|k| k * 1024);
             let icon = cur.get("DisplayIcon").map(|i| PathBuf::from(i.split(',').next().unwrap_or(i).trim_matches('"')));
             let path = cur.get("InstallLocation").map(PathBuf::from).unwrap_or_default();
-            out.push(AppInfo { name: name.clone(), path, icon, size, source: Source::Windows, mimes: Vec::new() });
+            let (source, mimes, also) = (Source::Windows, Vec::new(), Vec::new());
+            out.push(AppInfo { name: name.clone(), path, icon, size, source, mimes, shared: false, also });
         }
         cur.clear();
     };
@@ -404,6 +565,33 @@ mod tests {
         assert_eq!(apps.len(), 1);
         assert_eq!(apps[0].name, "Foo Editor");
         assert_eq!(apps[0].size, Some(1024 * 1024));
+    }
+
+    #[test]
+    fn shared_packages_count_once_and_the_desktop_stays() {
+        let app = |name: &str, package: &str| AppInfo {
+            name: name.into(),
+            path: PathBuf::new(),
+            icon: None,
+            size: Some(1),
+            source: Source::Package(package.into()),
+            mimes: Vec::new(),
+            shared: false,
+            also: Vec::new(),
+        };
+        let mut apps = [app("A", "tools"), app("B", "tools"), app("Settings", "gnome-control-center")];
+        link_shared(&mut apps);
+        assert!(!apps[0].shared && apps[1].shared);
+        assert_eq!(apps[0].also, vec!["B"]);
+        assert_eq!(apps[1].also, vec!["A"]);
+        assert_eq!(apps[2].uninstall_command(), None);
+    }
+
+    #[test]
+    fn reads_the_mac_icon_name() {
+        let plist = "<dict>\n\t<key>CFBundleIconFile</key>\n\t<string>AppIcon</string>\n</dict>";
+        assert_eq!(plist_icon(plist).as_deref(), Some("AppIcon.icns"));
+        assert_eq!(plist_icon("bplist00"), None);
     }
 
     #[cfg(all(unix, not(target_os = "macos")))]

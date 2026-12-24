@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Delete empty folders on Windows 11, Mac and Linux</title>
+<meta name="description" content="Delete empty folders on Windows 11, Mac or Linux. Preview them first with safe commands, or review a list in Tidyfold and move them to the Trash.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="theme-color" content="#f5f6f2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1a1c18" media="(prefers-color-scheme: dark)">
+<link rel="canonical" href="https://tidyfold.pages.dev/delete-empty-folders">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Tidyfold">
+<meta property="og:url" content="https://tidyfold.pages.dev/delete-empty-folders">
+<meta property="og:title" content="Delete empty folders on Windows 11, Mac and Linux">
+<meta property="og:description" content="Delete empty folders on Windows 11, Mac or Linux. Preview them first with safe commands, or review a list in Tidyfold and move them to the Trash.">
+<meta property="og:image" content="https://tidyfold.pages.dev/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Delete empty folders on Windows 11, Mac and Linux">
+<meta name="twitter:description" content="Delete empty folders on Windows 11, Mac or Linux. Preview them first with safe commands, or review a list in Tidyfold and move them to the Trash.">
+<meta name="twitter:image" content="https://tidyfold.pages.dev/og-image.png">
+<link rel="icon" type="image/svg+xml" href="/icon.svg">
+<script src="/theme.js"></script>
+<link rel="stylesheet" href="/site.css">
+<script src="/signature.js" defer></script>
+<script src="/motion.js" defer></script>
+<script src="/download.js" defer></script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "How to delete empty folders safely", "description": "Delete empty folders on Windows 11, Mac or Linux. Preview them first with safe commands, or review a list in Tidyfold and move them to the Trash.", "url": "https://tidyfold.pages.dev/delete-empty-folders", "dateModified": "2026-12-24", "inLanguage": "en"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Tidyfold", "item": "https://tidyfold.pages.dev/"}, {"@type": "ListItem", "position": 2, "name": "Guides and blog", "item": "https://tidyfold.pages.dev/blog/"}, {"@type": "ListItem", "position": 3, "name": "Empty folders", "item": "https://tidyfold.pages.dev/delete-empty-folders"}]}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Does deleting empty folders free up space?", "acceptedAnswer": {"@type": "Answer", "text": "Almost none. It is mainly about tidiness."}}, {"@type": "Question", "name": "Why is a folder that looks empty not listed?", "acceptedAnswer": {"@type": "Answer", "text": "It may hold a hidden file, such as .DS_Store on a Mac or desktop.ini on Windows. Those folders aren't technically empty."}}, {"@type": "Question", "name": "Can I delete empty folders without PowerShell or Terminal?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Tidyfold lists them in its Clean screen for folders in your home folder that pass its safety rules."}}]}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="nav">
+  <div class="wrap">
+    <a class="brand" href="/" aria-label="Tidyfold home"><img src="/icon.svg" alt="" width="26" height="26">Tidyfold</a>
+    <nav aria-label="Main">
+      <a class="l" href="/#demo">Demo</a>
+      <a class="l" href="/#clean">Features</a>
+      <a class="l" href="/#next">AI &amp; MCP</a>
+      <a class="l" href="/compare">Compare</a>
+      <a class="l" href="/blog/">Blog</a>
+      <a class="l" href="/#faq">FAQ</a>
+      <a class="l keep" href="/install">Install</a>
+    </nav>
+    <a class="btn" href="https://github.com/saikatnjm/tidyfold"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>GitHub</a>
+  </div>
+</header>
+
+<main id="main" class="page">
+<div class="wrap narrow">
+<p class="crumb"><a href="/">Tidyfold</a> › <a href="/blog/">Guides and blog</a> › Empty folders</p>
+<h1>How to delete empty folders safely</h1>
+<p class="lead">List them first, remove only the ones you recognise, and stay out of system folders.</p>
+<p>To delete empty folders, run a command that only lists them, check the list, then delete. The examples below stick to your Downloads folder. Don't point them at a whole drive, your whole home folder, <code>C:\Windows</code> or <code>Program Files</code>: some programs expect their empty folders to exist.</p>
+<h2>Windows 11: PowerShell</h2>
+<p>This only lists folders in Downloads with nothing inside, counting hidden files:</p>
+<pre class="cmd"><code>Get-ChildItem "$env:USERPROFILE\Downloads" -Directory -Recurse | Where-Object { -not (Get-ChildItem -LiteralPath $_.FullName -Force) } | ForEach-Object FullName</code></pre>
+<p>If the list looks right, this version asks before removing each one. <strong><a href="https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.management/remove-item">Remove-Item</a> does not use the Recycle Bin.</strong></p>
+<pre class="cmd"><code>Get-ChildItem "$env:USERPROFILE\Downloads" -Directory -Recurse | Where-Object { -not (Get-ChildItem -LiteralPath $_.FullName -Force) } | Remove-Item -Confirm</code></pre>
+<p>A folder that held only empty folders becomes empty afterwards. Run the listing again to catch it. If PowerShell warns that a folder has children, answer No.</p>
+<h2>Mac and Linux: find</h2>
+<p>List first:</p>
+<pre class="cmd"><code>find ~/Downloads -mindepth 1 -type d -empty -print</code></pre>
+<p>Then, to delete them:</p>
+<pre class="cmd"><code>find ~/Downloads -mindepth 1 -type d -empty -delete</code></pre>
+<p><strong>This removes folders permanently, not to the Trash.</strong> It can remove more than the listing showed: once an inner folder goes, its parent may become empty and is deleted too. <code>-mindepth 1</code> keeps Downloads itself. See the <a href="https://man7.org/linux/man-pages/man1/find.1.html">find manual</a> for these options; macOS has its own version, shown by <code>man find</code>.</p>
+<h2>Without a command line: Tidyfold</h2>
+<p>Tidyfold is a free, open-source file manager. Open <strong>Clean</strong>, then <strong>Empty folders</strong>, tick the ones you want gone (or use Select all after reading the list), and press <strong>Move to Trash</strong>. That is the Recycle Bin on Windows, and you can undo.</p>
+<p>It is cautious on purpose, so it lists fewer folders than the commands do. It skips:</p>
+<ul>
+<li>folders changed in the last 30 days (you can change this in Settings);</li>
+<li>top-level folders in your home folder, and standard ones such as Desktop, Documents and Screenshots;</li>
+<li>anything inside code projects or app data, and hidden, <code>AppData</code> and <code>Library</code> folders;</li>
+<li>groups of six or more empty folders side by side, which are often a deliberate layout.</li>
+</ul>
+<p>It never looks outside your home folder. It lists only folders that are empty now, so a parent of empty folders won't appear in the same pass, and may take another 30 days to qualify.</p>
+<h2>Before you delete anything</h2>
+<ul>
+<li>Read every path. A folder you created yesterday as a place for next month's files is empty too.</li>
+<li>Be careful with folders that a program uses, such as an export or "incoming" folder. The program may fail if it disappears.</li>
+<li>Cloud-synced folders such as OneDrive, iCloud Drive or Dropbox pass the deletion on to your other devices.</li>
+<li>If you're unsure, leave it. An empty folder costs you almost nothing.</li>
+</ul>
+<p>Removed one by mistake with a command? Create a new folder with the same name in the same place. There was nothing inside it to recover, though special permissions or a custom icon would be lost.</p>
+<h2>When another tool fits better</h2>
+<p>For a folder on another drive, or to clear nested empty folders in one go, use the commands above. If you prefer a graphical tool for that, <a href="https://github.com/qarmin/czkawka">Czkawka / Krokiet</a> has an empty-folder search and runs on Windows, macOS and Linux. Review its results just as carefully.</p>
+<h2>If you want to try Tidyfold</h2>
+<p>Get it from the <a href="/install">install page</a>. It is version 0.1 and its builds are not code-signed, so Windows and macOS may warn you the first time you open it.</p>
+<h2>Questions</h2>
+<details><summary>Does deleting empty folders free up space?</summary><p>Almost none. It is mainly about tidiness.</p></details>
+<details><summary>Why is a folder that looks empty not listed?</summary><p>It may hold a hidden file, such as .DS_Store on a Mac or desktop.ini on Windows. Those folders aren&#x27;t technically empty.</p></details>
+<details><summary>Can I delete empty folders without PowerShell or Terminal?</summary><p>Yes. Tidyfold lists them in its Clean screen for folders in your home folder that pass its safety rules.</p></details>
+<h2>Read next</h2>
+<ul class="more"><li><a href="/blog/is-it-safe-to-delete-empty-folders">Which empty folders to leave alone</a></li><li><a href="/duplicate-file-finder-linux">Find duplicate files on Linux</a></li><li><a href="/blog/clean-up-downloads-folder">Clean up your Downloads folder</a></li></ul>
+<div class="cta">
+<img src="/icon.svg" alt="" width="64" height="64">
+<h2>Try Tidyfold</h2>
+<p>Free and open source (MIT). About 9 MB. No account, nothing uploaded.</p>
+<div class="actions"><a class="btn dl" data-dl href="/install#download"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m-5-4 5 5 5-5M5 20h14"/></svg><span data-dl-label>Download Tidyfold</span></a></div>
+<p class="small">Free downloads for Windows, macOS and Linux. <a href="/install">Install steps</a></p>
+</div>
+</div>
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <div class="cols">
+      <div><a class="brand" href="/"><img src="/icon.svg" alt="" width="26" height="26">Tidyfold</a><p>Your files, tidy and findable. A free, open-source file manager with a cleaner built in.</p></div>
+      <nav aria-label="Product"><h3>Product</h3><ul><li><a href="/#demo">Live demo</a></li><li><a href="/#clean">Clean</a></li><li><a href="/#preview">Preview</a></li><li><a href="/#search">Search</a></li><li><a href="/#faq">FAQ</a></li><li><a href="/install">Install</a></li><li><a href="/blog/">Guides and blog</a></li></ul></nav>
+      <nav aria-label="Comparisons"><h3>Compare</h3><ul><li><a href="/compare">All comparisons</a></li><li><a href="/vs-files-by-google">Files by Google for PC</a></li><li><a href="/vs-ccleaner">CCleaner alternative</a></li><li><a href="/vs-windows-explorer">Explorer alternative</a></li></ul></nav>
+      <div><h3>Open source</h3><ul><li><a href="https://github.com/saikatnjm/tidyfold">Source on GitHub</a></li><li><a href="https://buymeacoffee.com/njmsaikat">Buy me a coffee</a></li></ul></div>
+    </div>
+    <div class="fine"><span>Tidyfold · MIT license · Version 0.1</span><span>Not affiliated with Google. Files by Google is a trademark of Google LLC.</span></div>
+  </div>
+</footer>
+</body>
+</html>

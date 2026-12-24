@@ -73,7 +73,7 @@ pub fn kind_color(kind: Kind) -> Color32 {
     }
 }
 
-fn visuals(p: Pal, dark: bool) -> Visuals {
+pub fn visuals(p: Pal, dark: bool) -> Visuals {
     let mut v = if dark { Visuals::dark() } else { Visuals::light() };
     v.panel_fill = p.panel;
     v.window_fill = p.card;
@@ -106,6 +106,18 @@ fn visuals(p: Pal, dark: bool) -> Visuals {
     v
 }
 
+/// Settings → Animations. Off: everything moves in one step.
+pub static ANIMATE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// An animation's length, or none when animations are off.
+pub fn anim(secs: f32) -> f32 {
+    if ANIMATE.load(std::sync::atomic::Ordering::Relaxed) {
+        secs
+    } else {
+        0.0
+    }
+}
+
 pub fn apply(ctx: &egui::Context) {
     ctx.options_mut(|o| o.theme_preference = egui::ThemePreference::System);
     ctx.set_visuals_of(Theme::Light, visuals(LIGHT, false));
@@ -119,7 +131,7 @@ pub fn apply(ctx: &egui::Context) {
         (TextStyle::Monospace, FontId::new(12.5, FontFamily::Monospace)),
     ]
     .into();
-    // Native cursors: the arrow over files, labels and buttons; the text cursor only in text boxes.
+    // Labels are not text to select, so no text cursor over them (see `cursor` for the rest).
     style.interaction.selectable_labels = false;
     let s = &mut style.spacing;
     s.item_spacing = Vec2::new(8.0, 6.0);

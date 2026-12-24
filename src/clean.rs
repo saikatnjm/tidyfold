@@ -14,11 +14,28 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
 
-pub const LARGE: u64 = 100_000_000;
 pub const DUPE_MIN: u64 = 100_000;
-pub const OLD_DOWNLOAD_DAYS: i64 = 90;
-pub const OLD_SHOT_DAYS: i64 = 30;
-pub const EMPTY_DAYS: i64 = 30;
+
+/// What counts as large or old: chosen in Settings.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Limits {
+    pub large: u64,
+    pub download_days: i64,
+    pub shot_days: i64,
+    pub empty_days: i64,
+}
+
+impl Limits {
+    pub fn from(p: &crate::settings::Prefs) -> Limits {
+        Limits { large: p.large_mb * 1_000_000, download_days: p.download_days, shot_days: p.shot_days, empty_days: p.empty_days }
+    }
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Limits::from(&crate::settings::Prefs::default())
+    }
+}
 /// Long lists show this many rows; the rest are still counted and can be picked with "Select all".
 const MAX_ROWS: usize = 400;
 
@@ -32,6 +49,16 @@ pub enum Section {
 }
 
 impl Section {
+    fn mark(self) -> icons::Mark {
+        match self {
+            Section::Duplicates => icons::Mark::Copies,
+            Section::Large => icons::Mark::Large,
+            Section::OldDownloads => icons::Mark::Download,
+            Section::OldScreenshots => icons::Mark::Screenshot,
+            Section::EmptyFolders => icons::Mark::Folder,
+        }
+    }
+
     const ALL: [Section; 5] = [Section::Duplicates, Section::Large, Section::OldDownloads, Section::OldScreenshots, Section::EmptyFolders];
 
     fn title(self) -> &'static str {
@@ -44,15 +71,14 @@ impl Section {
         }
     }
 
-    fn blurb(self) -> String {
+    fn blurb(self, l: &Limits) -> String {
+        let days = |n: i64| crate::app::count(n.max(0) as usize, "day");
         match self {
             Section::Duplicates => "Exact copies, checked byte for byte. The original is kept; pick another with “Keep this”.".into(),
-            Section::Large => format!("Files over {}", time::size(LARGE)),
-            Section::OldDownloads => {
-                format!("In Downloads, untouched for {OLD_DOWNLOAD_DAYS} days")
-            }
-            Section::OldScreenshots => format!("Screenshots older than {OLD_SHOT_DAYS} days"),
-            Section::EmptyFolders => format!("Nothing inside, untouched for {EMPTY_DAYS} days. They free no space, just clutter"),
+            Section::Large => format!("Files over {}", time::size(l.large)),
+            Section::OldDownloads => format!("In Downloads, untouched for {}", days(l.download_days)),
+            Section::OldScreenshots => format!("Screenshots older than {}", days(l.shot_days)),
+            Section::EmptyFolders => format!("Nothing inside, untouched for {}. They free no space, just clutter", days(l.empty_days)),
         }
     }
 
@@ -68,6 +94,8 @@ impl Section {
 }
 
 pub struct Clean {
+    /// The limits these lists were made with (Settings can change them: then Clean rebuilds).
+    pub limits: Limits,
     large: Vec<FileRec>,
     old_downloads: Vec<FileRec>,
     old_shots: Vec<FileRec>,
@@ -91,12 +119,15 @@ pub struct Clean {
 }
 
 impl Clean {
-    pub fn start(idx: &Index, downloads: &Path, ctx: &egui::Context) -> Clean {
+    pub fn start(idx: &Index, downloads: &Path, limits: Limits, ctx: &egui::Context) -> Clean {
         let now = time::now();
-        let owned = |v: Vec<&FileRec>| v.into_iter().cloned().collect::<Vec<_>>();
+        // Files we couldn't remove anyway are never suggested.
+        let owned = |v: Vec<&FileRec>| v.into_iter().filter(|f| idx.removable(f)).cloned().collect::<Vec<_>>();
         let stop = Arc::new(AtomicBool::new(false));
         let (tx, rx) = channel();
-        let files = idx.files.clone();
+        // Never duplicates inside a project or an app (they may be parts it needs), nor files
+        // we can't remove.
+        let files: Vec<FileRec> = idx.files.iter().filter(|f| idx.loose(f)).cloned().collect();
         let (stop2, ctx) = (stop.clone(), ctx.clone());
         // Hashing reads files, so it runs on its own thread, only when Clean is opened.
         std::thread::spawn(move || {
@@ -106,13 +137,18 @@ impl Clean {
             ctx.request_repaint();
         });
         Clean {
-            large: owned(idx.large(LARGE)),
-            old_downloads: owned(idx.old_in(downloads, OLD_DOWNLOAD_DAYS, now)),
-            old_shots: owned(idx.old_screenshots(OLD_SHOT_DAYS, now)),
+            limits,
+            large: owned(idx.large(limits.large)),
+            old_downloads: owned(idx.old_in(downloads, limits.download_days, now)),
+            old_shots: owned(idx.old_screenshots(limits.shot_days, now)),
             // A folder made this week is probably about to be used.
             empty: {
                 let keep = protected_dirs();
-                idx.empty_dirs.iter().filter(|d| now - d.modified > EMPTY_DAYS * 86_400 && !keep.contains(&d.path)).cloned().collect()
+                idx.empty_dirs
+                    .iter()
+                    .filter(|d| now - d.modified > limits.empty_days * 86_400 && !keep.contains(&d.path))
+                    .cloned()
+                    .collect()
             },
             dupes: None,
             dupes_rx: Some(rx),
@@ -192,7 +228,9 @@ impl Clean {
     /// What "Move to Trash" sends: ticked files that are still listed, minus whatever would
     /// remove the last copy of a duplicate. "Select all" in Large files can tick every copy, and
     /// a copy can be deleted elsewhere after the scan; either way one copy always stays.
-    fn to_trash(&self) -> Vec<&FileRec> {
+    /// What "Move to Trash" would send. `disk`: also check which files still exist (on the
+    /// click only; the selection bar asks every frame, so it skips the disk).
+    fn to_trash(&self, disk: bool) -> Vec<&FileRec> {
         let mut seen = HashSet::new();
         let mut out: Vec<&FileRec> = Section::ALL
             .iter()
@@ -200,21 +238,24 @@ impl Clean {
             .chain(self.dupes.iter().flatten().flatten())
             .filter(|f| self.checked.contains(&f.path) && seen.insert(&f.path))
             .collect();
+        // Every duplicate set keeps at least one copy, whatever was ticked.
+        let going: HashSet<PathBuf> = out.iter().map(|f| f.path.clone()).collect();
+        let there = |f: &FileRec| !disk || f.path.exists();
+        let mut keep = HashSet::new();
         for set in self.dupes.iter().flatten() {
-            let going = |f: &FileRec| out.iter().any(|o| o.path == f.path);
-            let stays = set.iter().any(|f| !going(f) && f.path.exists());
-            if stays {
+            if set.iter().any(|f| !going.contains(&f.path) && there(f)) {
                 continue;
             }
-            if let Some(keep) = set.iter().find(|f| f.path.exists()) {
-                out.retain(|o| o.path != keep.path);
+            if let Some(k) = set.iter().find(|f| there(f)) {
+                keep.insert(k.path.clone());
             }
         }
+        out.retain(|o| !keep.contains(&o.path));
         out
     }
 
     fn checked_total(&self) -> (usize, u64) {
-        self.to_trash().iter().fold((0, 0), |(n, b), f| (n + 1, b + f.size))
+        self.to_trash(false).iter().fold((0, 0), |(n, b), f| (n + 1, b + f.size))
     }
 
     /// Drops files that went to the Trash from every list.
@@ -290,7 +331,7 @@ impl Clean {
                                     let still_empty = |f: &&FileRec| {
                                         f.kind != Kind::Folder || std::fs::read_dir(&f.path).is_ok_and(|mut r| r.next().is_none())
                                     };
-                                    go = Some(self.to_trash().into_iter().filter(still_empty).map(|f| f.path.clone()).collect());
+                                    go = Some(self.to_trash(true).into_iter().filter(still_empty).map(|f| f.path.clone()).collect());
                                 }
                                 if ui.button("Clear").clicked() {
                                     // Remember these as kept, so a rescan doesn't tick them again.
@@ -345,11 +386,11 @@ impl Clean {
                 let (head, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::click());
                 let painter = ui.painter();
                 painter.rect_filled(
-                    egui::Rect::from_center_size(head.left_center() + vec2(18.0, 0.0), vec2(36.0, 36.0)),
-                    CornerRadius::same(10),
+                    egui::Rect::from_center_size(head.left_center() + vec2(18.0, 0.0), egui::Vec2::splat(icons::ROW)),
+                    CornerRadius::same(9),
                     s.color().linear_multiply(0.18),
                 );
-                painter.circle_filled(head.left_center() + vec2(18.0, 0.0), 6.0, s.color());
+                icons::mark(painter, head.left_center() + vec2(18.0, 0.0), 17.0, s.mark(), s.color());
                 painter.text(
                     head.left_center() + vec2(48.0, -9.0),
                     egui::Align2::LEFT_CENTER,
@@ -360,7 +401,7 @@ impl Clean {
                 painter.text(
                     head.left_center() + vec2(48.0, 10.0),
                     egui::Align2::LEFT_CENTER,
-                    s.blurb(),
+                    s.blurb(&self.limits),
                     egui::FontId::proportional(12.0),
                     p.muted,
                 );
@@ -481,7 +522,7 @@ impl Clean {
                 }
                 None => icons::paint(
                     ui.painter(),
-                    egui::Rect::from_center_size(r.center(), vec2(22.0, 22.0)),
+                    egui::Rect::from_center_size(r.center(), egui::Vec2::splat(icons::LINE)),
                     f.kind,
                     &crate::kinds::ext(&f.path),
                     p,
@@ -635,6 +676,7 @@ mod tests {
 
     fn clean_with(large: Vec<FileRec>, dupes: Vec<Vec<FileRec>>) -> Clean {
         Clean {
+            limits: Limits::default(),
             large,
             old_downloads: vec![rec("/h/Downloads/a.zip", 5)],
             old_shots: Vec::new(),
@@ -684,7 +726,7 @@ mod tests {
         // Both copies are large and both get ticked by "Select all".
         let mut c = clean_with(vec![ra.clone(), rb.clone()], vec![vec![ra, rb]]);
         c.checked.extend([a.clone(), b.clone()]);
-        let going: Vec<_> = c.to_trash().iter().map(|f| f.path.clone()).collect();
+        let going: Vec<_> = c.to_trash(true).iter().map(|f| f.path.clone()).collect();
         assert_eq!(going, vec![b.clone()], "the oldest copy stays");
         // A ticked file that's no longer listed isn't sent.
         c.checked.insert(dir.join("unlisted"));

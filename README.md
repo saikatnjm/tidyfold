@@ -13,7 +13,7 @@ WebView, no account, nothing uploaded.
 
 ## Download
 
-Free, about 8 MB. These links always give you the newest version:
+Free, about 9 MB. These links always give you the newest version:
 
 | System | File |
 | --- | --- |
@@ -88,7 +88,21 @@ about your files, and you can turn it off in About (F1).
     folders like Desktop or Documents).
 
   Only the extra copies of exact duplicates are ticked for you. Everything else is your choice,
-  and it all goes to the Trash with Undo.
+  and it all goes to the Trash with Undo. Clean leaves alone what you can't delete and the
+  duplicates inside code projects and app data.
+- **Safe folder:** a place in the sidebar for private files, encrypted on your computer
+  (XChaCha20-Poly1305, with your password stretched by Argon2id). Right-click a file and choose
+  **Move to Safe folder**; its name is encrypted too. Pictures and text preview without a
+  decrypted copy on disk. It locks after 5 minutes without use. **Nobody can reset a forgotten
+  password**: you get a recovery key once, so keep it. It can't erase traces an SSD or a backup
+  kept of the original, and it hasn't had an outside security review yet. To lock whole apps
+  behind a PIN, see [Lockdot](https://saikatnjm.github.io/Lockdot/), a separate free app.
+- **Settings** (the sliders button, or Ctrl+,): theme (System, Light, Dark), text size,
+  animations, start in Home or the last folder, grid or list, thumbnails, preview panel, hidden
+  files, what Clean counts as large or old, and update checks. All kept in a plain text file you
+  can open from there.
+- **Names in any script:** Bangla, Hindi, Chinese, Arabic and more are drawn with your system's
+  own fonts, borrowed only when a name needs them.
 
 ## Coming next
 
@@ -97,6 +111,10 @@ and clean your files with your permission, and **optional built-in AI** ("find m
 last year", "tidy my Downloads") with your own model. See [PLAN.md](PLAN.md) for the roadmap.
 
 ## Light on purpose
+
+The bottom-right corner shows it live: **Native Rust 99 MB · 0.3 s**, for example, is Tidyfold's own memory
+use and how fast it started. Click it for "Under the hood": memory, CPU, start-up, app size and
+processes, next to a typical Electron app.
 
 | | Budget |
 | --- | --- |
@@ -111,6 +129,7 @@ last year", "tidy my Downloads") with your own model. See [PLAN.md](PLAN.md) for
 | Enter / double-click | Open |
 | Space | Quick Look (← → to move, Esc to close) |
 | Ctrl+I | Show or hide the preview and details panel |
+| F9 or Ctrl+B | Show or hide the sidebar (drag its edge to resize it) |
 | Ctrl+C, Ctrl+X, Ctrl+V | Copy, cut, paste |
 | Delete | Move to Trash |
 | Ctrl+Z | Undo: Trash, rename, move, paste, new folder |
@@ -122,6 +141,7 @@ last year", "tidy my Downloads") with your own model. See [PLAN.md](PLAN.md) for
 | Alt+← → ↑, Backspace | Back, forward, up |
 | F5 | Refresh |
 | F1 | About (version, GitHub, support) |
+| Ctrl+, | Settings |
 | Shift+↑ ↓, Home, End | Grow the selection, jump to the first or last |
 | Ctrl+1 / Ctrl+2 | Grid / list |
 | Ctrl+Shift+C | Copy the path |

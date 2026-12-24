@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Find large files on Mac without Terminal</title>
+<meta name="description" content="Find large files on a Mac without Terminal: use Storage settings or a Finder search, then see folder sizes and preview files before moving them to Trash.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="theme-color" content="#f5f6f2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1a1c18" media="(prefers-color-scheme: dark)">
+<link rel="canonical" href="https://tidyfold.pages.dev/find-large-files-mac">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Tidyfold">
+<meta property="og:url" content="https://tidyfold.pages.dev/find-large-files-mac">
+<meta property="og:title" content="Find large files on Mac without Terminal">
+<meta property="og:description" content="Find large files on a Mac without Terminal: use Storage settings or a Finder search, then see folder sizes and preview files before moving them to Trash.">
+<meta property="og:image" content="https://tidyfold.pages.dev/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Find large files on Mac without Terminal">
+<meta name="twitter:description" content="Find large files on a Mac without Terminal: use Storage settings or a Finder search, then see folder sizes and preview files before moving them to Trash.">
+<meta name="twitter:image" content="https://tidyfold.pages.dev/og-image.png">
+<link rel="icon" type="image/svg+xml" href="/icon.svg">
+<script src="/theme.js"></script>
+<link rel="stylesheet" href="/site.css">
+<script src="/signature.js" defer></script>
+<script src="/motion.js" defer></script>
+<script src="/download.js" defer></script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "How to find large files on your Mac", "description": "Find large files on a Mac without Terminal: use Storage settings or a Finder search, then see folder sizes and preview files before moving them to Trash.", "url": "https://tidyfold.pages.dev/find-large-files-mac", "dateModified": "2026-12-24", "inLanguage": "en"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Tidyfold", "item": "https://tidyfold.pages.dev/"}, {"@type": "ListItem", "position": 2, "name": "Guides and blog", "item": "https://tidyfold.pages.dev/blog/"}, {"@type": "ListItem", "position": 3, "name": "Large files", "item": "https://tidyfold.pages.dev/find-large-files-mac"}]}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "What is taking up space on my Mac?", "acceptedAnswer": {"@type": "Answer", "text": "Open System Settings, General, Storage to see usage by category. Click the Info button next to a category for more detail."}}, {"@type": "Question", "name": "Does moving a large file to the Trash free space?", "acceptedAnswer": {"@type": "Answer", "text": "Not yet. The space comes back when you empty the Trash."}}, {"@type": "Question", "name": "Can Tidyfold reduce System Data?", "acceptedAnswer": {"@type": "Answer", "text": "No. It does not analyse or remove System Data. It works with your own files in your home folder."}}]}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="nav">
+  <div class="wrap">
+    <a class="brand" href="/" aria-label="Tidyfold home"><img src="/icon.svg" alt="" width="26" height="26">Tidyfold</a>
+    <nav aria-label="Main">
+      <a class="l" href="/#demo">Demo</a>
+      <a class="l" href="/#clean">Features</a>
+      <a class="l" href="/#next">AI &amp; MCP</a>
+      <a class="l" href="/compare">Compare</a>
+      <a class="l" href="/blog/">Blog</a>
+      <a class="l" href="/#faq">FAQ</a>
+      <a class="l keep" href="/install">Install</a>
+    </nav>
+    <a class="btn" href="https://github.com/saikatnjm/tidyfold"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>GitHub</a>
+  </div>
+</header>
+
+<main id="main" class="page">
+<div class="wrap narrow">
+<p class="crumb"><a href="/">Tidyfold</a> › <a href="/blog/">Guides and blog</a> › Large files</p>
+<h1>How to find large files on your Mac</h1>
+<p class="lead">macOS can show your biggest files without any extra app. Here is where to look, what to leave alone, and where Tidyfold helps.</p>
+<p>The quickest way to find large files on a Mac without Terminal is <strong>Apple menu &gt; System Settings &gt; General &gt; Storage</strong>. It shows what is using space by category and offers its own list of large files.</p>
+<h2>Use Storage settings</h2>
+<p>These steps follow <a href="https://support.apple.com/guide/mac-help/find-and-delete-files-on-your-mac-syspf5a64aa6/mac">Apple's instructions</a>:</p>
+<ol>
+<li>Open <strong>System Settings</strong>, click <strong>General</strong>, then <strong>Storage</strong>.</li>
+<li>Click the <strong>Info</strong> button next to <strong>Documents</strong>.</li>
+<li>Choose the button for large files, or the one for downloads.</li>
+<li>Click <strong>Size</strong> near the top to sort.</li>
+</ol>
+<p>Select a file and click <strong>Delete</strong> only when you know what it is, and read any confirmation: don't assume you can get it back.</p>
+<h2>Search in Finder by size</h2>
+<p>In a Finder window, press Command-F. Open the first pop-up menu in the search rules, choose <strong>Other</strong>, and pick <strong>File Size</strong>. Set it to "is greater than" and enter a number such as 500 MB. Choose This Mac or a single folder at the top. <a href="https://support.apple.com/guide/mac-help/narrow-search-results-in-finder-mh15155/mac">Apple's Finder search guide</a> explains how to add search rules.</p>
+<p>To check one folder's size, select it and choose <strong>File &gt; Get Info</strong> (Command-I).</p>
+<h2>What is usually worth a look</h2>
+<div class="scroll" tabindex="0" role="region" aria-label="Large items and what to do with them"><table>
+<thead><tr><th scope="col">Item</th><th scope="col">Before you remove it</th></tr></thead>
+<tbody>
+<tr><th scope="row">Old <code>.dmg</code> installers</th><td>Check the app is installed or that you can download it again</td></tr>
+<tr><th scope="row">Screen recordings and videos</th><td>Watch a bit; consider an external drive</td></tr>
+<tr><th scope="row">Zip archives</th><td>Make sure the unpacked folder is complete</td></tr>
+<tr><th scope="row">Device backups</th><td>Remove them through Apple's tools, not by hand</td></tr>
+<tr><th scope="row">Photos library, app libraries, virtual machines</th><td>Don't pick files out of them; manage them in their own app</td></tr>
+</tbody></table></div>
+<p>Also check the Trash itself: files you removed earlier still occupy space there until you empty it. And look in Downloads, where old installers and archives often sit long after you used them.</p>
+<p>If you don't recognise a file, leave it. A large file with an unfamiliar name inside an app's folder is often something the app needs.</p>
+<h2>Where Tidyfold helps</h2>
+<p>Tidyfold is a free, open-source file manager with a <strong>Clean</strong> screen. It is handy when you want to check a file before deciding:</p>
+<ul>
+<li><strong>Clean &gt; Large files</strong> lists files over 100 MB, biggest first. You can change that limit in Settings.</li>
+<li>Click a row to preview it, or press Space for a bigger view. Right-click it to show it in its folder.</li>
+<li>Folders show their sizes as you browse, so you can follow the big ones down.</li>
+<li>Search everywhere in your home folder with <code>size:&gt;500mb</code>, or combine it with a word or <code>kind:video</code>.</li>
+<li>Nothing large is ticked for you. What you tick goes to the Trash, with Undo.</li>
+</ul>
+<h2>Where it falls short</h2>
+<p>Tidyfold only looks inside your home folder, skips the Library folder and hidden folders, and draws no treemap. It can't tell you what System Data contains. Version 0.1.0 may list files from inside your Photos library (later versions don't look in it): <strong>leave anything under <code>Photos Library.photoslibrary</code> alone</strong> and manage it in Photos. If you want a picture of the whole disk, use a disk map tool; for a quick overview, Storage settings is enough.</p>
+<h2>A simple order to work in</h2>
+<p>Start with Downloads, then videos, then archives. Those are the places where one decision can free a lot of space, and where you are most likely to know what each file is. Stop once you have the room you need; there's no prize for deleting more.</p>
+<h2>Installing</h2>
+<p>Download the version for your chip from the <a href="/install#macos">Mac install steps</a>. Tidyfold is version 0.1 and is not notarised by Apple, so macOS may block it the first time. The same page explains how to open it.</p>
+<h2>Questions</h2>
+<details><summary>What is taking up space on my Mac?</summary><p>Open System Settings, General, Storage to see usage by category. Click the Info button next to a category for more detail.</p></details>
+<details><summary>Does moving a large file to the Trash free space?</summary><p>Not yet. The space comes back when you empty the Trash.</p></details>
+<details><summary>Can Tidyfold reduce System Data?</summary><p>No. It does not analyse or remove System Data. It works with your own files in your home folder.</p></details>
+<h2>Read next</h2>
+<ul class="more"><li><a href="/duplicate-file-finder-mac">Find duplicate files on Mac</a></li><li><a href="/file-manager-with-folder-sizes">See folder sizes while you browse</a></li><li><a href="/blog/can-i-delete-installer-files">Can you delete old .dmg files?</a></li></ul>
+<div class="cta">
+<img src="/icon.svg" alt="" width="64" height="64">
+<h2>Try Tidyfold</h2>
+<p>Free and open source (MIT). About 9 MB. No account, nothing uploaded.</p>
+<div class="actions"><a class="btn dl" data-dl href="/install#download"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m-5-4 5 5 5-5M5 20h14"/></svg><span data-dl-label>Download Tidyfold</span></a></div>
+<p class="small">Free downloads for Windows, macOS and Linux. <a href="/install">Install steps</a></p>
+</div>
+</div>
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <div class="cols">
+      <div><a class="brand" href="/"><img src="/icon.svg" alt="" width="26" height="26">Tidyfold</a><p>Your files, tidy and findable. A free, open-source file manager with a cleaner built in.</p></div>
+      <nav aria-label="Product"><h3>Product</h3><ul><li><a href="/#demo">Live demo</a></li><li><a href="/#clean">Clean</a></li><li><a href="/#preview">Preview</a></li><li><a href="/#search">Search</a></li><li><a href="/#faq">FAQ</a></li><li><a href="/install">Install</a></li><li><a href="/blog/">Guides and blog</a></li></ul></nav>
+      <nav aria-label="Comparisons"><h3>Compare</h3><ul><li><a href="/compare">All comparisons</a></li><li><a href="/vs-files-by-google">Files by Google for PC</a></li><li><a href="/vs-ccleaner">CCleaner alternative</a></li><li><a href="/vs-windows-explorer">Explorer alternative</a></li></ul></nav>
+      <div><h3>Open source</h3><ul><li><a href="https://github.com/saikatnjm/tidyfold">Source on GitHub</a></li><li><a href="https://buymeacoffee.com/njmsaikat">Buy me a coffee</a></li></ul></div>
+    </div>
+    <div class="fine"><span>Tidyfold · MIT license · Version 0.1</span><span>Not affiliated with Google. Files by Google is a trademark of Google LLC.</span></div>
+  </div>
+</footer>
+</body>
+</html>

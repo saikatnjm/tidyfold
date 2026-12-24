@@ -22,7 +22,10 @@ const LIMIT: Duration = Duration::from_secs(6);
 pub fn picture(path: &Path, modified: i64, size: u32) -> Option<image::DynamicImage> {
     #[cfg(all(unix, not(target_os = "macos")))]
     {
-        crate::thumbs::shared_find(path, modified).or_else(|| linux::run(path, size))
+        // A smaller shared thumbnail would look soft, so it's only the fallback.
+        crate::thumbs::shared_find(path, modified, size)
+            .or_else(|| linux::run(path, size))
+            .or_else(|| crate::thumbs::shared_find(path, modified, 0))
     }
     #[cfg(target_os = "macos")]
     {

@@ -31,9 +31,10 @@
         if (-not $want -or $want -ne $have) { throw 'Checksum mismatch: the download is damaged or was changed. Nothing was installed.' }
         Write-Host '> Checksum OK' -ForegroundColor Green
 
-        # An open app locks its .exe, but it can be renamed: move it aside, then copy.
-        Remove-Item "$exe.old" -Force -ErrorAction SilentlyContinue
-        if (Test-Path $exe) { Rename-Item $exe 'Tidyfold.exe.old' -Force }
+        # An open app locks its .exe, but it can be renamed: move it aside, then copy. The new
+        # name is unique, as a window from before the last update may still lock an older one.
+        Get-ChildItem $dir -Filter '*.old' | Remove-Item -Force -ErrorAction SilentlyContinue
+        if (Test-Path $exe) { Rename-Item $exe "Tidyfold.exe.$([guid]::NewGuid().ToString('N')).old" }
         Copy-Item "$tmp\$file" $exe -Force
         Unblock-File $exe -ErrorAction SilentlyContinue
     } finally {

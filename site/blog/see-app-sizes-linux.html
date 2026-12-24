@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>See size of installed apps on Ubuntu and Linux Mint</title>
+<meta name="description" content="How to see the size of installed apps on Ubuntu and Linux Mint: list apt packages, Flatpak apps and Snaps by size, and check before removing anything.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="theme-color" content="#f5f6f2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1a1c18" media="(prefers-color-scheme: dark)">
+<link rel="canonical" href="https://tidyfold.pages.dev/blog/see-app-sizes-linux">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Tidyfold">
+<meta property="og:url" content="https://tidyfold.pages.dev/blog/see-app-sizes-linux">
+<meta property="og:title" content="See size of installed apps on Ubuntu and Linux Mint">
+<meta property="og:description" content="How to see the size of installed apps on Ubuntu and Linux Mint: list apt packages, Flatpak apps and Snaps by size, and check before removing anything.">
+<meta property="og:image" content="https://tidyfold.pages.dev/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="See size of installed apps on Ubuntu and Linux Mint">
+<meta name="twitter:description" content="How to see the size of installed apps on Ubuntu and Linux Mint: list apt packages, Flatpak apps and Snaps by size, and check before removing anything.">
+<meta name="twitter:image" content="https://tidyfold.pages.dev/og-image.png">
+<link rel="icon" type="image/svg+xml" href="/icon.svg">
+<script src="/theme.js"></script>
+<link rel="stylesheet" href="/site.css">
+<script src="/signature.js" defer></script>
+<script src="/motion.js" defer></script>
+<script src="/download.js" defer></script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BlogPosting", "headline": "Which apps take the most space on Ubuntu and Mint?", "description": "How to see the size of installed apps on Ubuntu and Linux Mint: list apt packages, Flatpak apps and Snaps by size, and check before removing anything.", "url": "https://tidyfold.pages.dev/blog/see-app-sizes-linux", "dateModified": "2026-12-24", "inLanguage": "en", "datePublished": "2026-12-24", "image": "https://tidyfold.pages.dev/og-image.png", "author": {"@type": "Person", "name": "Saikat Roy", "url": "https://saikatroy.netlify.app/"}}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Tidyfold", "item": "https://tidyfold.pages.dev/"}, {"@type": "ListItem", "position": 2, "name": "Guides and blog", "item": "https://tidyfold.pages.dev/blog/"}, {"@type": "ListItem", "position": 3, "name": "App sizes on Linux", "item": "https://tidyfold.pages.dev/blog/see-app-sizes-linux"}]}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Why don't the sizes match what I get back after removing an app?", "acceptedAnswer": {"@type": "Answer", "text": "Shared libraries and runtimes may stay, and your personal data for the app is separate from the program."}}, {"@type": "Question", "name": "Is it safe to remove large packages I don't recognise?", "acceptedAnswer": {"@type": "Answer", "text": "No. Large packages can be kernels, drivers or parts of your desktop. Simulate the removal first and read the list."}}, {"@type": "Question", "name": "Does removing a Flatpak also remove its runtime?", "acceptedAnswer": {"@type": "Answer", "text": "Not necessarily. Run flatpak uninstall --unused to review and remove runtimes nothing needs."}}]}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="nav">
+  <div class="wrap">
+    <a class="brand" href="/" aria-label="Tidyfold home"><img src="/icon.svg" alt="" width="26" height="26">Tidyfold</a>
+    <nav aria-label="Main">
+      <a class="l" href="/#demo">Demo</a>
+      <a class="l" href="/#clean">Features</a>
+      <a class="l" href="/#next">AI &amp; MCP</a>
+      <a class="l" href="/compare">Compare</a>
+      <a class="l" href="/blog/">Blog</a>
+      <a class="l" href="/#faq">FAQ</a>
+      <a class="l keep" href="/install">Install</a>
+    </nav>
+    <a class="btn" href="https://github.com/saikatnjm/tidyfold"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>GitHub</a>
+  </div>
+</header>
+
+<main id="main" class="page">
+<div class="wrap narrow">
+<p class="crumb"><a href="/">Tidyfold</a> › <a href="/blog/">Guides and blog</a> › App sizes on Linux</p>
+<h1>Which apps take the most space on Ubuntu and Mint?</h1>
+<p class="lead">Apps can come from apt packages, Flatpak or Snap, and each keeps its own sizes, so check all three.</p>
+<p class="small">24 December 2026</p>
+<p>There is no single number to trust: apt, Flatpak and Snap each track their own software. The quickest way to find the biggest apps is to run one listing command for each. None of the listing commands below changes anything or needs sudo.</p>
+<h2>Apt and .deb packages</h2>
+<pre class="cmd"><code>dpkg-query -W -f='${Installed-Size}\t${Package}\n' | sort -nr | head -20</code></pre>
+<p>The first column is the approximate <a href="https://man7.org/linux/man-pages/man5/deb-control.5.html">installed size in KiB</a>, so 1048576 is about 1 GiB. The list includes libraries, kernels and firmware as well as apps. An app may also be spread over several packages, such as a program plus a large data package. Packages you removed but did not purge can still appear.</p>
+<h2>Flatpak</h2>
+<pre class="cmd"><code>flatpak list --app --columns=name,size</code></pre>
+<p>This shows apps only. Runtimes are shared and listed separately if you drop <code>--app</code>.</p>
+<h2>Snap</h2>
+<pre class="cmd"><code>du -h /var/lib/snapd/snaps/*.snap | sort -hr</code></pre>
+<p>Each file is one revision of a snap, so the same name can appear more than once. <code>snap list --all</code> shows which revisions are disabled.</p>
+<h2>Without the terminal</h2>
+<p>Ubuntu's App Center and Mint's Software Manager let you find installed apps and remove them, and may show a size on an app's page. They are fine for removing something you already have in mind, but less handy for ranking everything.</p>
+<h2>Check before you remove</h2>
+<p>For apt, simulate first. This prints what would go and removes nothing (swap in your package name):</p>
+<pre class="cmd"><code>apt-get -s remove gimp</code></pre>
+<p>If the list includes your desktop or things you use, stop. When it looks right, this removes the package:</p>
+<pre class="cmd"><code>sudo apt remove gimp</code></pre>
+<p>For the others, check the exact name in the listing, then use one of these, which remove the app:</p>
+<pre class="cmd"><code>flatpak uninstall org.gimp.GIMP
+sudo snap remove gimp</code></pre>
+<h2>Reading the results</h2>
+<p>Look for big items you recognise and no longer use: games, video editors, office suites installed twice (once from apt, once as a Flatpak or Snap). A duplicate install is the easiest win, as you keep the app and drop one copy. Check which one holds your settings before choosing, since the two usually keep them in different places.</p>
+<p>Leave anything named like a kernel (linux-image, linux-modules), firmware, or your desktop environment. Old kernels can be cleared, but use your distribution's update tool for that rather than removing packages by hand.</p>
+<p>Removing apps may also leave dependencies that nothing needs. <code>sudo apt autoremove</code> lists them and asks before removing; read the list before you answer yes.</p>
+<h2>Data is not the app</h2>
+<p>A small app can still sit on gigabytes of data: downloaded game levels, offline maps, chat attachments, containers or virtual machines. None of the commands above counts that. Look in your home folder with a disk analyzer, including hidden folders such as <code>.local/share</code>, <code>.var/app</code> (Flatpak) and <code>snap</code>. Clear data from inside the app where you can, and don't delete a folder until you know which program owns it.</p>
+<h2>Where Tidyfold fits</h2>
+<p><a href="/">Tidyfold</a> is a free, open-source file manager with an <b>Apps</b> view that lists installed apps from system packages, Flatpak and Snap together, biggest first. That saves merging three listings by hand. For each app it shows how to remove it.</p>
+<p>It does not uninstall anything itself, and it lists apps, not every library or kernel, so use <code>dpkg-query</code> for those. It is version 0.1 and unsigned. If the apps turn out to be small and your own files are the problem, its Clean screen can also <a href="/duplicate-file-finder-linux">find duplicate files</a>.</p>
+<h2>Questions</h2>
+<details><summary>Why don&#x27;t the sizes match what I get back after removing an app?</summary><p>Shared libraries and runtimes may stay, and your personal data for the app is separate from the program.</p></details>
+<details><summary>Is it safe to remove large packages I don&#x27;t recognise?</summary><p>No. Large packages can be kernels, drivers or parts of your desktop. Simulate the removal first and read the list.</p></details>
+<details><summary>Does removing a Flatpak also remove its runtime?</summary><p>Not necessarily. Run flatpak uninstall --unused to review and remove runtimes nothing needs.</p></details>
+<h2>Read next</h2>
+<ul class="more"><li><a href="/duplicate-file-finder-linux">Find duplicate files on Linux</a></li><li><a href="/blog/linux-disk-full-without-terminal">Linux disk full, no terminal</a></li><li><a href="/blog/can-i-delete-installer-files">Can I delete old installers?</a></li></ul>
+<div class="cta">
+<img src="/icon.svg" alt="" width="64" height="64">
+<h2>Try Tidyfold</h2>
+<p>Free and open source (MIT). About 9 MB. No account, nothing uploaded.</p>
+<div class="actions"><a class="btn dl" data-dl href="/install#download"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m-5-4 5 5 5-5M5 20h14"/></svg><span data-dl-label>Download Tidyfold</span></a></div>
+<p class="small">Free downloads for Windows, macOS and Linux. <a href="/install">Install steps</a></p>
+</div>
+</div>
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <div class="cols">
+      <div><a class="brand" href="/"><img src="/icon.svg" alt="" width="26" height="26">Tidyfold</a><p>Your files, tidy and findable. A free, open-source file manager with a cleaner built in.</p></div>
+      <nav aria-label="Product"><h3>Product</h3><ul><li><a href="/#demo">Live demo</a></li><li><a href="/#clean">Clean</a></li><li><a href="/#preview">Preview</a></li><li><a href="/#search">Search</a></li><li><a href="/#faq">FAQ</a></li><li><a href="/install">Install</a></li><li><a href="/blog/">Guides and blog</a></li></ul></nav>
+      <nav aria-label="Comparisons"><h3>Compare</h3><ul><li><a href="/compare">All comparisons</a></li><li><a href="/vs-files-by-google">Files by Google for PC</a></li><li><a href="/vs-ccleaner">CCleaner alternative</a></li><li><a href="/vs-windows-explorer">Explorer alternative</a></li></ul></nav>
+      <div><h3>Open source</h3><ul><li><a href="https://github.com/saikatnjm/tidyfold">Source on GitHub</a></li><li><a href="https://buymeacoffee.com/njmsaikat">Buy me a coffee</a></li></ul></div>
+    </div>
+    <div class="fine"><span>Tidyfold · MIT license · Version 0.1</span><span>Not affiliated with Google. Files by Google is a trademark of Google LLC.</span></div>
+  </div>
+</footer>
+</body>
+</html>

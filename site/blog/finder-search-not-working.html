@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Finder search not working? Fixes to try on your Mac</title>
+<meta name="description" content="Finder search not working or missing files? Check where it searches, review Spotlight settings and Search Privacy, then rebuild the index, step by step.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="theme-color" content="#f5f6f2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1a1c18" media="(prefers-color-scheme: dark)">
+<link rel="canonical" href="https://tidyfold.pages.dev/blog/finder-search-not-working">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Tidyfold">
+<meta property="og:url" content="https://tidyfold.pages.dev/blog/finder-search-not-working">
+<meta property="og:title" content="Finder search not working? Fixes to try on your Mac">
+<meta property="og:description" content="Finder search not working or missing files? Check where it searches, review Spotlight settings and Search Privacy, then rebuild the index, step by step.">
+<meta property="og:image" content="https://tidyfold.pages.dev/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Finder search not working? Fixes to try on your Mac">
+<meta name="twitter:description" content="Finder search not working or missing files? Check where it searches, review Spotlight settings and Search Privacy, then rebuild the index, step by step.">
+<meta name="twitter:image" content="https://tidyfold.pages.dev/og-image.png">
+<link rel="icon" type="image/svg+xml" href="/icon.svg">
+<script src="/theme.js"></script>
+<link rel="stylesheet" href="/site.css">
+<script src="/signature.js" defer></script>
+<script src="/motion.js" defer></script>
+<script src="/download.js" defer></script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BlogPosting", "headline": "Finder search not finding files? Fixes, and a second way to search", "description": "Finder search not working or missing files? Check where it searches, review Spotlight settings and Search Privacy, then rebuild the index, step by step.", "url": "https://tidyfold.pages.dev/blog/finder-search-not-working", "dateModified": "2026-12-24", "inLanguage": "en", "datePublished": "2026-12-24", "image": "https://tidyfold.pages.dev/og-image.png", "author": {"@type": "Person", "name": "Saikat Roy", "url": "https://saikatroy.netlify.app/"}}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Tidyfold", "item": "https://tidyfold.pages.dev/"}, {"@type": "ListItem", "position": 2, "name": "Guides and blog", "item": "https://tidyfold.pages.dev/blog/"}, {"@type": "ListItem", "position": 3, "name": "Finder search fixes", "item": "https://tidyfold.pages.dev/blog/finder-search-not-working"}]}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Why does Finder not find a file I can see?", "acceptedAnswer": {"@type": "Answer", "text": "Its folder may be excluded in Search Privacy, or the Spotlight index may be out of date or incomplete."}}, {"@type": "Question", "name": "How long does rebuilding the Spotlight index take?", "acceptedAnswer": {"@type": "Answer", "text": "It depends on how much is on the disk. Searches can be incomplete while it works, so give it time before judging."}}, {"@type": "Question", "name": "Why is search not working on my external hard drive?", "acceptedAnswer": {"@type": "Answer", "text": "Check that the drive is not listed in Search Privacy, then add it and remove it again to reindex it."}}]}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="nav">
+  <div class="wrap">
+    <a class="brand" href="/" aria-label="Tidyfold home"><img src="/icon.svg" alt="" width="26" height="26">Tidyfold</a>
+    <nav aria-label="Main">
+      <a class="l" href="/#demo">Demo</a>
+      <a class="l" href="/#clean">Features</a>
+      <a class="l" href="/#next">AI &amp; MCP</a>
+      <a class="l" href="/compare">Compare</a>
+      <a class="l" href="/blog/">Blog</a>
+      <a class="l" href="/#faq">FAQ</a>
+      <a class="l keep" href="/install">Install</a>
+    </nav>
+    <a class="btn" href="https://github.com/saikatnjm/tidyfold"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>GitHub</a>
+  </div>
+</header>
+
+<main id="main" class="page">
+<div class="wrap narrow">
+<p class="crumb"><a href="/">Tidyfold</a> › <a href="/blog/">Guides and blog</a> › Finder search fixes</p>
+<h1>Finder search not finding files? Fixes, and a second way to search</h1>
+<p class="lead">Check the search scope and Search Privacy first; if the file should appear and doesn&#x27;t, rebuild the Spotlight index.</p>
+<p class="small">24 December 2026</p>
+<p>When Finder search misses files, the usual suspects are the search looking in the wrong place, the folder being excluded from Spotlight, or a stale Spotlight index. Finder searches rely on that index, so work through the checks below in order, from quickest to slowest.</p>
+<h2>1. Check the search itself</h2>
+<ul>
+<li>Look at where Finder is searching: the current folder or the whole Mac.</li>
+<li>Try one short, distinctive part of the name.</li>
+<li>Remove any extra criteria you added earlier.</li>
+<li>To narrow by type or name, press Return after typing and <a href="https://support.apple.com/guide/mac-help/narrow-search-results-mh15155/mac">add a criterion</a> with the Add button below the search field.</li>
+</ul>
+<h2>2. Check Spotlight settings</h2>
+<p>Open <b>System Settings</b> and choose <b>Spotlight</b>. Make sure the result categories you need are switched on. Then open <b>Search Privacy</b>: anything listed there is left out of searches. Select a folder or drive that shouldn't be there and remove it.</p>
+<h2>3. Rebuild the index</h2>
+<p><a href="https://support.apple.com/en-us/102321">Apple's method</a> is to exclude a disk or folder and then include it again:</p>
+<ol>
+<li>Open <b>Apple menu &gt; System Settings &gt; Spotlight</b> (on some versions, Siri &amp; Spotlight).</li>
+<li>Scroll down and click <b>Search Privacy</b>.</li>
+<li>Drag in the folder or disk that searches badly, or add it with the <b>+</b> button.</li>
+<li>Wait a few seconds, select it, and click the <b>–</b> button.</li>
+<li>Click <b>Done</b> and quit System Settings.</li>
+</ol>
+<p>Spotlight then reindexes it. This changes no files. If you get a permissions error when adding an item, Apple's page explains what to check.</p>
+<h2>4. If it still fails</h2>
+<ul>
+<li>Restart the Mac and install pending macOS updates.</li>
+<li>For cloud folders, check the file is actually there and finished syncing.</li>
+<li>For an external drive, run <b>First Aid</b> on it in Disk Utility.</li>
+</ul>
+<p>Terminal can also look through a folder directly, without the index. This only lists names:</p>
+<pre class="cmd"><code>find ~/Documents -iname "*invoice*"</code></pre>
+<h2>Find it without searching</h2>
+<p>While the index rebuilds, a few habits help. Check <b>Recents</b> in the Finder sidebar. In the app that made the file, look at <b>File &gt; Open Recent</b>. Open Downloads and the Desktop and sort by <b>Date Modified</b> or <b>Date Added</b>: a file you saved lately will be near the top.</p>
+<p>Check the Trash as well. A "missing" file is sometimes one that was moved by accident, for instance dropped into a neighbouring folder. If you use iCloud Drive or another sync service, its website shows recently deleted files.</p>
+<h2>Narrow down the cause</h2>
+<p>Make a new text file with an unusual name in Documents, wait a minute and search for it. If Finder finds it, search works in general and the problem is one folder, drive or file, so look at where that item lives. If it does not, the index or a setting is the likelier cause, and rebuilding is the next step. Delete the test file afterwards.</p>
+<h2>A second way to search</h2>
+<p><a href="/">Tidyfold</a> is a free, open-source file manager that walks your files and keeps its own list of names, so it does not depend on Spotlight. Its <b>Everywhere</b> search takes several words in any order, plus filters such as <code>ext:pdf</code>, <code>size:&gt;100mb</code> and <code>modified:&lt;7d</code>.</p>
+<p>It is not a repair for Finder, and it has clear limits: it searches names, not the text inside files; it covers your home folder only, so no external drives; and it skips hidden folders and Library. It is version 0.1, ad-hoc signed and not notarised, so macOS may block it until you allow it. If you also miss a path bar and cut and paste, see <a href="/file-manager-like-explorer-for-mac">a file manager like Explorer for Mac</a>.</p>
+<h2>Questions</h2>
+<details><summary>Why does Finder not find a file I can see?</summary><p>Its folder may be excluded in Search Privacy, or the Spotlight index may be out of date or incomplete.</p></details>
+<details><summary>How long does rebuilding the Spotlight index take?</summary><p>It depends on how much is on the disk. Searches can be incomplete while it works, so give it time before judging.</p></details>
+<details><summary>Why is search not working on my external hard drive?</summary><p>Check that the drive is not listed in Search Privacy, then add it and remove it again to reindex it.</p></details>
+<h2>Read next</h2>
+<ul class="more"><li><a href="/file-manager-like-explorer-for-mac">A file manager like Explorer for Mac</a></li><li><a href="/blog/delete-all-screenshots">Delete all screenshots at once</a></li><li><a href="/find-large-files-mac">Find large files on a Mac</a></li></ul>
+<div class="cta">
+<img src="/icon.svg" alt="" width="64" height="64">
+<h2>Try Tidyfold</h2>
+<p>Free and open source (MIT). About 9 MB. No account, nothing uploaded.</p>
+<div class="actions"><a class="btn dl" data-dl href="/install#download"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m-5-4 5 5 5-5M5 20h14"/></svg><span data-dl-label>Download Tidyfold</span></a></div>
+<p class="small">Free downloads for Windows, macOS and Linux. <a href="/install">Install steps</a></p>
+</div>
+</div>
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <div class="cols">
+      <div><a class="brand" href="/"><img src="/icon.svg" alt="" width="26" height="26">Tidyfold</a><p>Your files, tidy and findable. A free, open-source file manager with a cleaner built in.</p></div>
+      <nav aria-label="Product"><h3>Product</h3><ul><li><a href="/#demo">Live demo</a></li><li><a href="/#clean">Clean</a></li><li><a href="/#preview">Preview</a></li><li><a href="/#search">Search</a></li><li><a href="/#faq">FAQ</a></li><li><a href="/install">Install</a></li><li><a href="/blog/">Guides and blog</a></li></ul></nav>
+      <nav aria-label="Comparisons"><h3>Compare</h3><ul><li><a href="/compare">All comparisons</a></li><li><a href="/vs-files-by-google">Files by Google for PC</a></li><li><a href="/vs-ccleaner">CCleaner alternative</a></li><li><a href="/vs-windows-explorer">Explorer alternative</a></li></ul></nav>
+      <div><h3>Open source</h3><ul><li><a href="https://github.com/saikatnjm/tidyfold">Source on GitHub</a></li><li><a href="https://buymeacoffee.com/njmsaikat">Buy me a coffee</a></li></ul></div>
+    </div>
+    <div class="fine"><span>Tidyfold · MIT license · Version 0.1</span><span>Not affiliated with Google. Files by Google is a trademark of Google LLC.</span></div>
+  </div>
+</footer>
+</body>
+</html>

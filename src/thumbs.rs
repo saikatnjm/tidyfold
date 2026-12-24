@@ -12,12 +12,14 @@ use std::sync::{Arc, Condvar, Mutex};
 pub const SIDE: u32 = 160;
 /// Thumbnails kept in memory (about 100 KB each at most).
 const KEEP: usize = 800;
-/// Pictures bigger than this get an icon instead (decoding would take too long).
+/// Pictures bigger than this get an icon instead (decoding would take too long). Videos and PDFs
+/// aren't capped: the system's tools read only what they need.
 const MAX_BYTES: u64 = 80_000_000;
 const WORKERS: usize = 2;
 
-/// A picture is identified by its path and modified time, so an edited file gets a new thumbnail.
-pub type Key = (PathBuf, i64);
+/// A picture is identified by its path, modified time and size, so an edited file gets a new
+/// thumbnail, even when files swap names within the same second.
+pub type Key = (PathBuf, i64, u64);
 
 struct Queue {
     items: Mutex<Vec<Key>>,
@@ -33,6 +35,8 @@ pub struct Thumbs {
     tx: Sender<(Key, Option<ColorImage>)>,
     rx: Receiver<(Key, Option<ColorImage>)>,
     started: bool,
+    /// Settings → Picture thumbnails. Off: files show their icons (app icons still load).
+    pub enabled: bool,
 }
 
 impl Default for Thumbs {
@@ -46,13 +50,14 @@ impl Default for Thumbs {
             tx,
             rx,
             started: false,
+            enabled: true,
         }
     }
 }
 
 /// The picture formats the bundled decoders read.
 pub fn can_thumb(path: &Path) -> bool {
-    decodable(path) || crate::system_thumbs::worth_trying(path)
+    decodable(path) || crate::formats::is_extra(path) || crate::system_thumbs::worth_trying(path)
 }
 
 /// The picture formats the bundled decoders read.
@@ -62,8 +67,8 @@ fn decodable(path: &Path) -> bool {
 
 /// The shared freedesktop.org thumbnail for `path`, if a file manager already made one.
 #[cfg(all(unix, not(target_os = "macos")))]
-pub fn shared_find(path: &Path, modified: i64) -> Option<image::DynamicImage> {
-    shared::find(path, modified)
+pub fn shared_find(path: &Path, modified: i64, at_least: u32) -> Option<image::DynamicImage> {
+    shared::find(path, modified, at_least)
 }
 
 /// `path` as a file:// URI, escaped the way GLib does it.
@@ -99,10 +104,19 @@ impl Thumbs {
 
     /// The thumbnail if it's ready; otherwise asks for it and returns `None` for now.
     pub fn get(&mut self, path: &Path, modified: i64, size: u64, ctx: &egui::Context) -> Option<&TextureHandle> {
-        if size > MAX_BYTES || !can_thumb(path) {
+        if !self.enabled {
             return None;
         }
-        let key = (path.to_path_buf(), modified);
+        self.icon(path, modified, size, ctx)
+    }
+
+    /// Like `get`, but also with thumbnails turned off: for app icons, which are pictures of
+    /// the app rather than of a file.
+    pub fn icon(&mut self, path: &Path, modified: i64, size: u64, ctx: &egui::Context) -> Option<&TextureHandle> {
+        if (size > MAX_BYTES && decodable(path)) || !can_thumb(path) {
+            return None;
+        }
+        let key = (path.to_path_buf(), modified, size);
         if self.ready.contains_key(&key) {
             return self.ready.get(&key).and_then(Option::as_ref);
         }
@@ -144,18 +158,58 @@ impl Thumbs {
 
 /// Makes one thumbnail: from the shared cache when it's current, otherwise from the picture.
 fn make(path: &Path, modified: i64) -> Option<ColorImage> {
+    // Opening a named pipe or device would block the worker for good.
+    if !std::fs::metadata(path).is_ok_and(|m| m.is_file()) {
+        return None;
+    }
     let img = if decodable(path) {
-        shared::find(path, modified).or_else(|| decode(path))?
+        shared::find(path, modified, 0).or_else(|| upright(path).ok())?
     } else {
-        crate::system_thumbs::picture(path, modified, 256)?
+        // iPhone photos need a converter, so the system's thumbnail is asked first.
+        let own = |_| crate::formats::open(path).ok();
+        match crate::formats::kind(path) {
+            crate::formats::Kind::Raw => own(())?,
+            crate::formats::Kind::Heic => crate::system_thumbs::picture(path, modified, 256).or_else(|| own(()))?,
+            crate::formats::Kind::Plain => crate::system_thumbs::picture(path, modified, 256)?,
+        }
     };
     let small = if img.width() > SIDE || img.height() > SIDE { img.thumbnail(SIDE, SIDE) } else { img };
     let rgba = small.to_rgba8();
     Some(ColorImage::from_rgba_unmultiplied([rgba.width() as usize, rgba.height() as usize], rgba.as_raw()))
 }
 
-fn decode(path: &Path) -> Option<image::DynamicImage> {
-    image::ImageReader::open(path).ok()?.with_guessed_format().ok()?.decode().ok()
+/// Decodes a picture and turns it the way its EXIF tag says, so phone portraits aren't sideways.
+pub fn upright(path: &Path) -> image::ImageResult<image::DynamicImage> {
+    if crate::formats::is_extra(path) {
+        return crate::formats::open(path).map_err(|e| image::ImageError::IoError(std::io::Error::other(e)));
+    }
+    decode(image::ImageReader::open(path)?)
+}
+
+/// The same for a picture held in memory.
+pub fn upright_bytes(bytes: &[u8]) -> image::ImageResult<image::DynamicImage> {
+    decode(image::ImageReader::new(std::io::Cursor::new(bytes)))
+}
+
+fn decode<R: std::io::BufRead + std::io::Seek>(reader: image::ImageReader<R>) -> image::ImageResult<image::DynamicImage> {
+    use image::ImageDecoder;
+    let mut decoder = reader.with_guessed_format()?.into_decoder()?;
+    // `into_decoder` skips the memory limit that `decode` checks, so check it here.
+    image::Limits::default().reserve(decoder.total_bytes())?;
+    let turn = decoder.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
+    let mut img = image::DynamicImage::from_decoder(decoder)?;
+    img.apply_orientation(turn);
+    Ok(img)
+}
+
+/// Removes the small pictures other apps keep of a file (it went into the Safe folder).
+pub fn forget(path: &Path) {
+    #[cfg(all(unix, not(target_os = "macos")))]
+    for p in shared::places(path) {
+        let _ = std::fs::remove_file(p);
+    }
+    #[cfg(not(all(unix, not(target_os = "macos"))))]
+    let _ = path;
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]
@@ -164,14 +218,27 @@ mod shared {
     //! Dolphin share: `~/.cache/thumbnails/{xx-large,x-large,large,normal}/<md5 of the URI>.png`.
     use std::path::{Path, PathBuf};
 
-    pub fn find(path: &Path, modified: i64) -> Option<image::DynamicImage> {
+    /// Every place the cache may hold a picture of `path`.
+    pub fn places(path: &Path) -> Vec<PathBuf> {
+        let base = std::env::var_os("XDG_CACHE_HOME")
+            .filter(|v| !v.is_empty())
+            .map_or_else(|| crate::places::home().join(".cache"), PathBuf::from)
+            .join("thumbnails");
+        let name = format!("{}.png", hex(&md5(uri(path).as_bytes())));
+        ["normal", "large", "x-large", "xx-large"].iter().map(|s| base.join(s).join(&name)).collect()
+    }
+
+    pub fn find(path: &Path, modified: i64, at_least: u32) -> Option<image::DynamicImage> {
         let cache = std::env::var_os("XDG_CACHE_HOME")
             .filter(|v| !v.is_empty())
             .map(PathBuf::from)
             .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))?
             .join("thumbnails");
         let name = format!("{}.png", hex(&md5(uri(path).as_bytes())));
-        for size in ["large", "normal", "x-large", "xx-large"] {
+        for (size, side) in [("large", 256), ("normal", 128), ("x-large", 512), ("xx-large", 1024)] {
+            if side < at_least {
+                continue;
+            }
             let file = cache.join(size).join(&name);
             let Ok(bytes) = std::fs::read(&file) else { continue };
             // The spec says a thumbnail is only valid while the picture's mtime matches.
@@ -315,8 +382,9 @@ mod shared {
             assert_eq!(png_text(&png, "Thumb::MTime").as_deref(), Some("1700000000"));
 
             std::env::set_var("XDG_CACHE_HOME", d.join("cache"));
-            assert!(find(&pic, mtime).is_some(), "current thumbnail is used");
-            assert!(find(&pic, mtime + 1).is_none(), "stale thumbnail is ignored");
+            assert!(find(&pic, mtime, 256).is_some(), "current thumbnail is used");
+            assert!(find(&pic, mtime, 512).is_none(), "too small for Quick Look");
+            assert!(find(&pic, mtime + 1, 0).is_none(), "stale thumbnail is ignored");
             std::fs::remove_dir_all(d).unwrap();
         }
     }
@@ -324,7 +392,7 @@ mod shared {
 
 #[cfg(not(all(unix, not(target_os = "macos"))))]
 mod shared {
-    pub fn find(_: &std::path::Path, _: i64) -> Option<image::DynamicImage> {
+    pub fn find(_: &std::path::Path, _: i64, _: u32) -> Option<image::DynamicImage> {
         None
     }
 }
@@ -332,6 +400,21 @@ mod shared {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn follows_the_exif_orientation() {
+        let d = crate::fsops::tests::scratch("thumbs-exif");
+        let pic = d.join("portrait.jpg");
+        image::RgbImage::from_pixel(40, 20, image::Rgb([10, 20, 30])).save(&pic).unwrap();
+        // An EXIF block saying "turn 90° clockwise", placed right after the JPEG's start marker.
+        let exif = b"\xFF\xE1\x00\x22Exif\0\0MM\0\x2A\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0";
+        let mut bytes = std::fs::read(&pic).unwrap();
+        bytes.splice(2..2, exif.iter().copied());
+        std::fs::write(&pic, bytes).unwrap();
+        let img = upright(&pic).unwrap();
+        assert_eq!((img.width(), img.height()), (20, 40));
+        std::fs::remove_dir_all(d).unwrap();
+    }
 
     #[test]
     fn makes_small_thumbnails_keeping_shape() {

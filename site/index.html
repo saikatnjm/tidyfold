@@ -9,6 +9,7 @@
 <meta name="robots" content="index, follow, max-image-preview:large">
 <meta name="theme-color" content="#f5f6f2" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#1a1c18" media="(prefers-color-scheme: dark)">
+<meta name="google-site-verification" content="276Sv_IONvRZdVlnNPs99A_nGS5O3Sn4w9RyAmufPQA">
 <link rel="canonical" href="https://tidyfold.pages.dev/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Tidyfold">
@@ -21,9 +22,11 @@
 <meta name="twitter:description" content="Free up space, find duplicates, preview everything. A free, open-source file manager for Windows, Mac and Linux.">
 <meta name="twitter:image" content="https://tidyfold.pages.dev/og-image.png">
 <link rel="icon" type="image/svg+xml" href="icon.svg">
+<script src="theme.js"></script>
 <link rel="stylesheet" href="site.css">
 <link rel="stylesheet" href="demo.css">
 <script src="signature.js" defer></script>
+<script src="motion.js" defer></script>
 <script src="demo.js" defer></script>
 <script src="download.js" defer></script>
 <script type="application/ld+json">
@@ -45,7 +48,7 @@
   "author": { "@type": "Person", "name": "Saikat Roy", "url": "https://saikatroy.netlify.app/" }
 }
 </script>
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Is Tidyfold free?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Free and open source under the MIT license. No account, no ads, no tracking."}}, {"@type": "Question", "name": "Can it delete something I need?", "acceptedAnswer": {"@type": "Answer", "text": "No. Tidyfold never deletes for good: everything goes to your system's Trash (or Recycle Bin), with Undo right on screen. On drives without a Recycle Bin, it refuses rather than deleting permanently."}}, {"@type": "Question", "name": "Does it upload my files?", "acceptedAnswer": {"@type": "Answer", "text": "No. Tidyfold never uploads or sends your files. The only time it goes online is a small check for a new version, at most once a day, which you can turn off in About (F1); it sends nothing about your files. The future AI features are optional, can run fully on your computer, and by default would only see file names and sizes."}}, {"@type": "Question", "name": "Is it a CCleaner alternative?", "acceptedAnswer": {"@type": "Answer", "text": "For your own files, yes: duplicates, large files, old downloads and screenshots, safely and for free. Cleaning system junk and caches is planned for v0.4."}}, {"@type": "Question", "name": "Is it like Files by Google for PC?", "acceptedAnswer": {"@type": "Answer", "text": "It's inspired by the same ideas (browse by category, one-click clean-up) and built for the desktop. Tidyfold is an independent project, not affiliated with Google."}}, {"@type": "Question", "name": "How do I install it?", "acceptedAnswer": {"@type": "Answer", "text": "Download the latest version from https://tidyfold.pages.dev/install: a portable .exe for Windows, a .dmg for Apple Silicon or Intel Macs, and a .deb or .tar.gz for Linux. Or install with one line. Linux and macOS: curl -fsSL https://tidyfold.pages.dev/install.sh | sh . Windows PowerShell: irm https://tidyfold.pages.dev/install.ps1 | iex"}}]}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Is Tidyfold free?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Free and open source under the MIT license. The app has no account, no ads and no tracking."}}, {"@type": "Question", "name": "Can it delete something I need?", "acceptedAnswer": {"@type": "Answer", "text": "No. Tidyfold never deletes for good: everything goes to your system's Trash (or Recycle Bin), with Undo right on screen. On drives without a Recycle Bin, it refuses rather than deleting permanently."}}, {"@type": "Question", "name": "Does it upload my files?", "acceptedAnswer": {"@type": "Answer", "text": "No. Tidyfold never uploads or sends your files. The only time it goes online is a small check for a new version, at most once a day, which you can turn off in About (F1); it sends nothing about your files. The future AI features are optional, can run fully on your computer, and by default would only see file names and sizes."}}, {"@type": "Question", "name": "Is it a CCleaner alternative?", "acceptedAnswer": {"@type": "Answer", "text": "For your own files, yes: duplicates, large files, old downloads and screenshots, safely and for free. Cleaning system junk and caches is planned for v0.4."}}, {"@type": "Question", "name": "Is it like Files by Google for PC?", "acceptedAnswer": {"@type": "Answer", "text": "It's inspired by the same ideas (browse by category, one-click clean-up) and built for the desktop. Tidyfold is an independent project, not affiliated with Google."}}, {"@type": "Question", "name": "How do I install it?", "acceptedAnswer": {"@type": "Answer", "text": "Download the latest version from https://tidyfold.pages.dev/install: a portable .exe for Windows, a .dmg for Apple Silicon or Intel Macs, and a .deb or .tar.gz for Linux. Or install with one line. Linux and macOS: curl -fsSL https://tidyfold.pages.dev/install.sh | sh . Windows PowerShell: irm https://tidyfold.pages.dev/install.ps1 | iex"}}]}</script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -57,6 +60,7 @@
       <a class="l" href="#clean">Features</a>
       <a class="l" href="#next">AI &amp; MCP</a>
       <a class="l" href="compare">Compare</a>
+      <a class="l" href="/blog/">Blog</a>
       <a class="l" href="#faq">FAQ</a>
       <a class="l keep" href="/install">Install</a>
     </nav>
@@ -74,9 +78,9 @@
       <a class="btn dl" data-dl href="/install#download"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m-5-4 5 5 5-5M5 20h14"/></svg><span data-dl-label>Download Tidyfold</span></a>
       <a class="btn ghost" href="#demo">Try the demo</a>
     </div>
-    <p class="dl-meta">Latest version · free · ~8 MB<span data-dl-alt hidden></span></p>
+    <p class="dl-meta">Latest version · free · ~9 MB<span data-dl-alt hidden></span></p>
     <p class="others">Other systems: <a href="https://github.com/saikatnjm/tidyfold/releases/latest/download/Tidyfold-windows-x64.exe">Windows</a> · <a href="https://github.com/saikatnjm/tidyfold/releases/latest/download/Tidyfold-macos-aarch64.dmg">Mac (Apple Silicon)</a> · <a href="https://github.com/saikatnjm/tidyfold/releases/latest/download/Tidyfold-macos-x64.dmg">Mac (Intel)</a> · <a href="https://github.com/saikatnjm/tidyfold/releases/latest/download/Tidyfold-linux-x86_64.deb">Linux .deb</a> · <a href="https://github.com/saikatnjm/tidyfold/releases/latest/download/Tidyfold-linux-x86_64.tar.gz">Linux .tar.gz</a> · <a href="/install">Install steps</a></p>
-    <ul class="facts" aria-label="At a glance"><li>Free</li><li>Open source (MIT)</li><li>About 8 MB</li><li>Windows, macOS, Linux</li></ul>
+    <ul class="facts" aria-label="At a glance"><li>Free</li><li>Open source (MIT)</li><li>About 9 MB</li><li>Windows, macOS, Linux</li></ul>
     <div class="stage">
       <figure class="frame"><img src="screenshot-thumbnails.png" width="1180" height="760" fetchpriority="high" alt="Tidyfold showing a folder of holiday photos as thumbnails, with a preview and details panel on the right"></figure>
     </div>
@@ -84,6 +88,19 @@
       <li><i style="--c:#3f93c9"></i>Images</li><li><i style="--c:#d05a6e"></i>Videos</li><li><i style="--c:#8a6cd1"></i>Audio</li><li><i style="--c:#4a78b8"></i>Documents</li><li><i style="--c:#c98a2e"></i>Downloads</li><li><i style="--c:#a77a4c"></i>Apps &amp; archives</li>
     </ul>
   </div>
+</section>
+
+<section class="tidy" aria-labelledby="tidy-h">
+  <div class="hold"><div class="wrap" style="width:100%">
+    <div class="say"><p aria-hidden="true">Files, everywhere.</p><h2 id="tidy-h">Now, everything has a place.</h2></div>
+    <div class="piles" role="img" aria-label="Example: scattered files gather into Images, Documents, Videos and Audio">
+      <div class="pile" style="--c:#3f93c9"><h3><i></i>Images<small>1,204</small></h3><ul><li class="chip"><i></i><span>IMG_2041.jpg</span></li><li class="chip"><i></i><span>Beach day.png</span></li><li class="chip"><i></i><span>Family.heic</span></li><li class="chip"><i></i><span>scan-03.jpg</span></li></ul></div>
+      <div class="pile" style="--c:#4a78b8"><h3><i></i>Documents<small>318</small></h3><ul><li class="chip"><i></i><span>Lease.pdf</span></li><li class="chip"><i></i><span>Budget 2026.xlsx</span></li><li class="chip"><i></i><span>Notes.md</span></li><li class="chip"><i></i><span>Resume final.pdf</span></li></ul></div>
+      <div class="pile" style="--c:#d05a6e"><h3><i></i>Videos<small>46</small></h3><ul><li class="chip"><i></i><span>Birthday.mp4</span></li><li class="chip"><i></i><span>Trip.mkv</span></li><li class="chip"><i></i><span>screen-rec.mp4</span></li><li class="chip"><i></i><span>clip (2).mov</span></li></ul></div>
+      <div class="pile" style="--c:#8a6cd1"><h3><i></i>Audio<small>592</small></h3><ul><li class="chip"><i></i><span>Voice memo.m4a</span></li><li class="chip"><i></i><span>Track 07.flac</span></li><li class="chip"><i></i><span>Interview.mp3</span></li><li class="chip"><i></i><span>Rain.ogg</span></li></ul></div>
+    </div>
+    <p class="after">Tidyfold gathers your files by kind. On your disk, they stay exactly where you put them.</p>
+  </div></div>
 </section>
 
 <section id="demo" class="demo" aria-labelledby="demo-h">
@@ -104,7 +121,7 @@
       <h2 id="clean-h">Free up space, without the fear.</h2>
       <p class="sub">"What is taking up space on my PC?" Tidyfold answers in one screen, with four lists you review before anything moves.</p>
       <ul class="ticks">
-        <li><strong>Duplicate files</strong>, checked byte for byte. The oldest copy is always kept.</li>
+        <li><strong>Duplicate files</strong>, checked byte for byte. The likely original is always kept.</li>
         <li><strong>Large files</strong> over 100 MB, biggest first.</li>
         <li><strong>Old downloads</strong> you haven't touched in 90 days.</li>
         <li><strong>Old screenshots</strong> older than 30 days.</li>
@@ -159,7 +176,7 @@
   <div class="wrap row flip">
     <div class="copy rv">
       <span class="kicker">Trash with Undo</span>
-      <h2 id="trash-h">Nothing is deleted for good.</h2>
+      <h2 id="trash-h">Nothing disappears by surprise.</h2>
       <p class="sub">Everything goes to your system's own Trash or Recycle Bin, with Undo right on screen. Restore files from anywhere. On drives without a Recycle Bin, Tidyfold refuses rather than deleting permanently.</p>
     </div>
     <div class="mock undo rv" role="img" aria-label="Example: three files moved to the Trash, with an Undo button">
@@ -174,18 +191,68 @@
   </div>
 </section>
 
+<section id="safe" aria-labelledby="safe-h">
+  <div class="wrap row">
+    <div class="copy rv">
+      <span class="kicker">Safe folder</span>
+      <h2 id="safe-h">Private files stay private.</h2>
+      <p class="sub">Move a file to the Safe folder and it's encrypted on your computer, name and all. Only your password or your recovery key opens it.</p>
+      <ul class="ticks">
+        <li>Look at pictures and notes inside without a decrypted copy touching your disk.</li>
+        <li>Locks itself when you step away, and when Tidyfold closes.</li>
+        <li>Forgot the password? Only the recovery key you saved can open it. Nobody else can, including us.</li>
+        <li>Well-known encryption (XChaCha20-Poly1305 and Argon2id), open source, with no outside security review yet.</li>
+      </ul>
+      <p class="small aside">Want to lock whole apps too? Try <a href="https://saikatnjm.github.io/Lockdot/">Lockdot</a>, our free, open-source app locker.</p>
+    </div>
+    <figure class="frame lift rv"><img src="screenshot-safe.png" width="1180" height="760" loading="lazy" alt="Tidyfold's Safe folder, unlocked, with a preview of a picture and buttons to move it out or delete it"></figure>
+  </div>
+</section>
+
 <section id="light" class="light" aria-labelledby="light-h">
   <div class="wrap center">
     <span class="kicker">Light on purpose</span>
-    <h2 id="light-h">Native Rust. No Electron.</h2>
-    <p class="sub">A file manager should open before you finish reaching for it, and get out of the way when you're done.</p>
+    <h2 id="light-h" class="sr">Native Rust. No Electron.</h2>
+    <p class="brighten">Native Rust. No Electron. A file manager should open before you finish reaching for it, and get out of the way when you're done.</p>
     <ul class="nums rv">
-      <li><b>8<small>MB</small></b><span>About an 8 MB download</span></li>
-      <li><b>&lt;1<small>s</small></b><span>Opens in under a second</span></li>
+      <li><b>9<small>MB</small></b><span>The whole app, one file</span></li>
+      <li><b>3<small>ms</small></b><span>To search 100,000 file names</span></li>
       <li><b>0<small>%</small></b><span>CPU when idle</span></li>
       <li><b>3</b><span>Windows, macOS and Linux, one app</span></li>
     </ul>
+    <div id="benchmark" class="bench rv">
+      <h3>Measured, not promised.</h3>
+      <div class="race">
+        <h4>Time to open a folder <small>shorter is better</small></h4>
+        <dl>
+          <div class="us"><dt>Tidyfold</dt><dd><i style="--w:21%"></i><b>0.26 s</b></dd></div>
+          <div><dt>GNOME Files</dt><dd><i style="--w:100%"></i><b>1.21 s</b></dd></div>
+        </dl>
+      </div>
+      <div class="race">
+        <h4>Memory in use <small>shorter is better</small></h4>
+        <dl>
+          <div class="us"><dt>Tidyfold</dt><dd><i style="--w:100%"></i><b>109 MB</b></dd></div>
+          <div><dt>GNOME Files</dt><dd><i style="--w:67%"></i><b>73 MB</b></dd></div>
+        </dl>
+        <p>GNOME Files wins this one. Tidyfold draws with your graphics card and keeps every file name ready, so search is instant.</p>
+      </div>
+      <details>
+        <summary>How we measured</summary>
+        <p>On a laptop with an AMD Ryzen 5 3500U processor and Ubuntu 22.04, in December 2026. A development build of Tidyfold and GNOME Files 42.6 opened the same folder of 14 files, taking turns, on a virtual screen, with other work running.</p>
+        <p><strong>Opening</strong> is the time from launch to the first picture of the window: the middle of 9 runs each (Tidyfold 0.18 to 0.30 s, GNOME Files 1.08 to 1.46 s). <strong>Memory</strong> is what each app holds after 17 seconds, shared system parts included. <strong>Search</strong> is the middle of 21 runs for each of four searches of 3 letters or more, on 100,000 real file names (1.3 to 3.2 ms); a single letter takes about 21 ms. Listing the 60,000 files in a home folder took about a second, and 2.2 s the first time.</p>
+        <p>Your computer will give other numbers. Tidyfold shows its own, live, in the corner of its window.</p>
+      </details>
+    </div>
   </div>
+</section>
+
+<section class="dusk" aria-labelledby="dusk-h">
+  <div class="hold"><div class="wrap center" style="width:100%">
+    <h2 id="dusk-h">Easy on the eyes, day and night.</h2>
+    <p class="sub">Light, dark, or whatever your system uses.</p>
+    <div class="shades"><img src="screenshot-light.png" width="1180" height="760" loading="lazy" alt="Tidyfold in its light theme"><img src="screenshot-dark.png" width="1180" height="760" loading="lazy" alt="The same window in its dark theme"></div>
+  </div></div>
 </section>
 
 <section id="features" aria-labelledby="features-h">
@@ -252,7 +319,7 @@
       <p class="sub">Something else? Ask on <a href="https://github.com/saikatnjm/tidyfold">GitHub</a>.</p>
     </div>
     <div class="qa rv">
-      <details><summary>Is Tidyfold free?</summary><p>Yes. Free and open source under the MIT license. No account, no ads, no tracking.</p></details>
+      <details><summary>Is Tidyfold free?</summary><p>Yes. Free and open source under the MIT license. The app has no account, no ads and no tracking.</p></details>
       <details><summary>Can it delete something I need?</summary><p>No. Tidyfold never deletes for good: everything goes to your system's Trash (or Recycle Bin), with Undo right on screen. On drives without a Recycle Bin, it refuses rather than deleting permanently.</p></details>
       <details><summary>Does it upload my files?</summary><p>No. Tidyfold never uploads or sends your files. The only time it goes online is a small check for a new version, at most once a day, which you can turn off in About (F1); it sends nothing about your files. The future AI features are optional, can run fully on your computer, and by default would only see file names and sizes.</p></details>
       <details><summary>Is it a CCleaner alternative?</summary><p>For your own files, yes: duplicates, large files, old downloads and screenshots, safely and for free. Cleaning system junk and caches is planned for v0.4.</p></details>
@@ -266,12 +333,12 @@
   <div class="cta rv">
     <img src="icon.svg" alt="" width="64" height="64">
     <h2>Give your files some room.</h2>
-    <p class="sub">Free and open source (MIT). About 8 MB. No account, no cloud, nothing uploaded.</p>
+    <p class="sub">Free and open source (MIT). About 9 MB. No account, no cloud, nothing uploaded.</p>
     <div class="actions">
       <a class="btn dl" data-dl href="/install#download"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m-5-4 5 5 5-5M5 20h14"/></svg><span data-dl-label>Download Tidyfold</span></a>
       <a class="btn ghost" href="compare">Compare</a>
     </div>
-    <p class="dl-meta">Latest version · free · ~8 MB<span data-dl-alt hidden></span></p>
+    <p class="dl-meta">Latest version · free · ~9 MB<span data-dl-alt hidden></span></p>
     <p class="others">Other systems: <a href="https://github.com/saikatnjm/tidyfold/releases/latest/download/Tidyfold-windows-x64.exe">Windows</a> · <a href="https://github.com/saikatnjm/tidyfold/releases/latest/download/Tidyfold-macos-aarch64.dmg">Mac (Apple Silicon)</a> · <a href="https://github.com/saikatnjm/tidyfold/releases/latest/download/Tidyfold-macos-x64.dmg">Mac (Intel)</a> · <a href="https://github.com/saikatnjm/tidyfold/releases/latest/download/Tidyfold-linux-x86_64.deb">Linux .deb</a> · <a href="https://github.com/saikatnjm/tidyfold/releases/latest/download/Tidyfold-linux-x86_64.tar.gz">Linux .tar.gz</a> · <a href="/install">Install steps</a></p>
   </div>
 </div>
@@ -281,15 +348,12 @@
   <div class="wrap">
     <div class="cols">
       <div><a class="brand" href="./"><img src="icon.svg" alt="" width="26" height="26">Tidyfold</a><p>Your files, tidy and findable. A free, open-source file manager with a cleaner built in.</p></div>
-      <nav aria-label="Product"><h3>Product</h3><ul><li><a href="#demo">Live demo</a></li><li><a href="#clean">Clean</a></li><li><a href="#preview">Preview</a></li><li><a href="#search">Search</a></li><li><a href="#faq">FAQ</a></li><li><a href="/install">Install</a></li></ul></nav>
+      <nav aria-label="Product"><h3>Product</h3><ul><li><a href="#demo">Live demo</a></li><li><a href="#clean">Clean</a></li><li><a href="#preview">Preview</a></li><li><a href="#search">Search</a></li><li><a href="#faq">FAQ</a></li><li><a href="/install">Install</a></li><li><a href="/blog/">Guides and blog</a></li></ul></nav>
       <nav aria-label="Comparisons"><h3>Compare</h3><ul><li><a href="compare">All comparisons</a></li><li><a href="vs-files-by-google">Files by Google for PC</a></li><li><a href="vs-ccleaner">CCleaner alternative</a></li><li><a href="vs-windows-explorer">Explorer alternative</a></li></ul></nav>
-      <div><h3>Made by</h3><ul><li><a href="https://saikatroy.netlify.app/">Saikat Roy</a></li><li><a href="https://github.com/saikatnjm/tidyfold">Source on GitHub</a></li><li><a href="https://buymeacoffee.com/njmsaikat">Buy me a coffee</a></li></ul></div>
+      <div><h3>Open source</h3><ul><li><a href="https://github.com/saikatnjm/tidyfold">Source on GitHub</a></li><li><a href="https://buymeacoffee.com/njmsaikat">Buy me a coffee</a></li></ul></div>
     </div>
     <div class="fine"><span>Tidyfold · MIT license · Version 0.1</span><span>Not affiliated with Google. Files by Google is a trademark of Google LLC.</span></div>
   </div>
 </footer>
-<script>
-(function(){if(!("IntersectionObserver" in window)||matchMedia("(prefers-reduced-motion: reduce)").matches)return;document.documentElement.classList.add("rv-on");var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){e.target.classList.add("in");io.unobserve(e.target)}})},{rootMargin:"0px 0px -8% 0px"});document.querySelectorAll(".rv").forEach(function(el){io.observe(el)})})();
-</script>
 </body>
 </html>

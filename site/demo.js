@@ -5,7 +5,7 @@
   if (!root) return;
 
   var SECTIONS = [
-    { title: "Duplicate files", blurb: "Exact copies, checked byte for byte. The oldest copy is kept.", color: "dupes" },
+    { title: "Duplicate files", blurb: "Exact copies, checked byte for byte. The likely original is kept.", color: "dupes" },
     { title: "Large files", blurb: "Files over 100 MB", color: "large" },
     { title: "Old downloads", blurb: "In Downloads, untouched for 90 days", color: "downloads" },
     { title: "Old screenshots", blurb: "Screenshots older than 30 days", color: "image" }
@@ -178,7 +178,7 @@
 
   function row(f, keep) {
     return '<li data-id="' + f.id + '"><label><input type="checkbox"' + (f.on ? " checked" : "") + ">" + fileIcon(f.name) +
-      '<span class="tf-name">' + f.name + "</span>" + (keep ? '<span class="tf-keep">Keep · oldest</span>' : "") +
+      '<span class="tf-name">' + f.name + "</span>" + (keep ? '<span class="tf-keep">Keep<i> · oldest</i></span>' : "") +
       '<span class="tf-dir">' + f.dir + '</span><span class="tf-age">' + f.age + '</span><span class="tf-size">' + size(f.size) + "</span></label></li>";
   }
 

@@ -55,7 +55,7 @@ pub fn panel(ui: &mut egui::Ui, p: &Pal, preview: &Preview, target: &Target, sho
             Target::Nothing => {
                 ui.add_space(60.0);
                 ui.vertical_centered(|ui| {
-                    let (r, _) = ui.allocate_exact_size(vec2(64.0, 64.0), Sense::hover());
+                    let (r, _) = ui.allocate_exact_size(egui::Vec2::splat(icons::TILE), Sense::hover());
                     icons::paint(ui.painter(), r, Kind::Folder, "", p);
                     ui.add_space(10.0);
                     ui.label(RichText::new("No file selected").size(15.0).strong());
@@ -71,7 +71,7 @@ pub fn panel(ui: &mut egui::Ui, p: &Pal, preview: &Preview, target: &Target, sho
                     let (r, _) = ui.allocate_exact_size(vec2(96.0, 96.0), Sense::hover());
                     for (i, k) in [Kind::Document, Kind::Image, Kind::Folder].into_iter().enumerate() {
                         let off = vec2((i as f32 - 1.0) * 14.0, (1.0 - i as f32) * 4.0);
-                        icons::paint(ui.painter(), r.shrink(14.0).translate(off), k, "", p);
+                        icons::paint(ui.painter(), r.shrink((96.0 - icons::LARGE) / 2.0).translate(off), k, "", p);
                     }
                     ui.label(RichText::new(count(*n, "item")).size(17.0).strong());
                     ui.label(RichText::new(format!("{} of files selected", time::size(*bytes))).color(p.muted));
@@ -241,7 +241,7 @@ fn preview_content(
 ) -> egui::Response {
     let content = preview.content();
     match content {
-        Some(Content::Text { text, cut, .. }) => {
+        Some(Content::Text { text, cut, .. }) if *cut || !text.trim().is_empty() => {
             let lines = if big { usize::MAX } else { 40 };
             let shown: String = text.lines().take(lines).collect::<Vec<_>>().join("\n");
             let resp = Frame::new()
@@ -335,9 +335,10 @@ fn preview_content(
             if !big {
                 ui.painter().rect_filled(rect, CornerRadius::same(10), p.panel);
             }
-            let (cw, ch, icon, chars) = if big { (120.0, 110.0, 56.0, 16) } else { (86.0, 84.0, 46.0, 11) };
+            let (cw, ch, icon, chars) = if big { (120.0, 110.0, icons::TILE, 16) } else { (86.0, 84.0, icons::PEEK, 11) };
             let inner = rect.shrink(if big { 0.0 } else { 8.0 });
-            let cols = ((inner.width() / cw) as usize).max(1);
+            // No wider than its items, so one or two sit in the middle.
+            let cols = ((inner.width() / cw) as usize).clamp(1, first.len());
             let rows = ((inner.height() / ch) as usize).max(1);
             let pad = (inner.width() - cols as f32 * cw) / 2.0;
             let room = cols * rows;
@@ -364,7 +365,8 @@ fn preview_content(
             let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
             ui.painter().rect_filled(rect, CornerRadius::same(10), p.panel);
             let kind = if is_dir { Kind::Folder } else { kinds::of(path, false) };
-            let side = rect.height().min(rect.width()) * 0.55;
+            // One steady size: it is a label, not a picture, however much room there is.
+            let side = (rect.height().min(rect.width()) * 0.55).min(icons::LARGE);
             icons::paint(
                 ui.painter(),
                 Rect::from_center_size(rect.center() - vec2(0.0, 10.0), vec2(side, side)),
@@ -375,7 +377,9 @@ fn preview_content(
             let note = match content {
                 Some(Content::Loading) => "Loading preview…".to_string(),
                 Some(Content::Error(e)) => e.clone(),
+                Some(Content::Folder { first, hidden: 1.., .. }) if first.is_empty() => "Only hidden files".into(),
                 Some(Content::Folder { first, .. }) if first.is_empty() => "Empty folder".into(),
+                Some(Content::Text { .. }) => "Empty file".into(),
                 Some(Content::Folder { first, .. }) => first.iter().take(3).map(|f| short(&f.0, 14)).collect::<Vec<_>>().join(" · "),
                 _ if !is_dir && matches!(kind, Kind::Video | Kind::Audio) => "Press Enter to play".into(),
                 _ => String::new(),

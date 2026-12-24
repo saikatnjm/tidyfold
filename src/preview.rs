@@ -108,7 +108,9 @@ impl Preview {
             }
             ctx.request_repaint();
             if is_dir {
-                let (bytes, files) = crate::fsops::tree_size_until(&p, &cancel);
+                // A link to a folder: count the folder, not the link itself.
+                let real = std::fs::canonicalize(&p).unwrap_or_else(|_| p.clone());
+                let (bytes, files) = crate::fsops::tree_size_until(&real, &cancel);
                 if cancel.load(std::sync::atomic::Ordering::Relaxed) {
                     return;
                 }
@@ -151,6 +153,9 @@ impl Preview {
     /// 0 → 1 over a fifth of a second after new content arrives (asks for frames until done).
     pub fn fade(&self, ctx: &egui::Context) -> f32 {
         let Some(at) = self.shown_at else { return 1.0 };
+        if crate::theme::anim(1.0) == 0.0 {
+            return 1.0;
+        }
         let t = (at.elapsed().as_secs_f32() / 0.2).min(1.0);
         if t < 1.0 {
             ctx.request_repaint();
@@ -173,8 +178,12 @@ fn load(path: &Path) -> Loaded {
     if meta.is_dir() {
         return folder(path);
     }
+    // Named pipes, sockets and devices would block forever when opened.
+    if !meta.is_file() {
+        return Loaded::None;
+    }
     let kind = kinds::of(path, false);
-    if kind == Kind::Image && decodable(path) {
+    if kind == Kind::Image && (decodable(path) || crate::formats::kind(path) == crate::formats::Kind::Raw) {
         if meta.len() > IMAGE_MAX_BYTES {
             return Loaded::None;
         }
@@ -261,17 +270,43 @@ fn decodable(path: &Path) -> bool {
 }
 
 fn image_preview(path: &Path) -> Result<(ColorImage, u32, u32), String> {
-    let img = image::ImageReader::open(path)
-        .map_err(|e| e.to_string())?
-        .with_guessed_format()
-        .map_err(|e| e.to_string())?
-        .decode()
-        .map_err(|_| "Can't show this picture".to_string())?;
+    let img = crate::thumbs::upright(path).map_err(|e| match e {
+        image::ImageError::IoError(e) => e.to_string(),
+        _ => "Can't show this picture".to_string(),
+    })?;
+    Ok(fitted(img))
+}
+
+fn fitted(img: image::DynamicImage) -> (ColorImage, u32, u32) {
     let (w, h) = (img.width(), img.height());
     let small = if w > IMAGE_SIDE || h > IMAGE_SIDE { img.thumbnail(IMAGE_SIDE, IMAGE_SIDE) } else { img };
     let rgba = small.to_rgba8();
     let size = [rgba.width() as usize, rgba.height() as usize];
-    Ok((ColorImage::from_rgba_unmultiplied(size, rgba.as_raw()), w, h))
+    (ColorImage::from_rgba_unmultiplied(size, rgba.as_raw()), w, h)
+}
+
+/// A look at a file in the Safe folder, made in memory only.
+pub enum Inside {
+    Picture(ColorImage),
+    Text(String, bool),
+}
+
+/// Previews a file that `read` gives the first so many bytes of (pictures and text only: other
+/// kinds would need a decrypted copy on disk).
+pub fn inside(name: &str, size: u64, read: impl Fn(usize) -> Result<crate::vault::Bytes, String>) -> Result<Option<Inside>, String> {
+    let path = Path::new(name);
+    let kind = kinds::of(path, false);
+    if kind == Kind::Image && decodable(path) {
+        if size > IMAGE_MAX_BYTES {
+            return Ok(None);
+        }
+        let img = crate::thumbs::upright_bytes(&read(size as usize)?).map_err(|_| "Can't show this picture".to_string())?;
+        return Ok(Some(Inside::Picture(fitted(img).0)));
+    }
+    if matches!(kind, Kind::Video | Kind::Audio | Kind::Archive | Kind::App | Kind::Image) {
+        return Ok(None);
+    }
+    Ok(as_text(&read(TEXT_BYTES)?).map(|t| Inside::Text(t, size > TEXT_BYTES as u64)))
 }
 
 /// The start of a file, if it reads as text (UTF-8, no NUL bytes). Works for READMEs, logs,

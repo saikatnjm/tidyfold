@@ -22,7 +22,7 @@ impl Entry {
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.display().to_string());
         let is_dir = meta.is_dir();
         Some(Entry {
-            kind: kinds::of(&path, is_dir),
+            kind: if is_dir { Kind::Folder } else { kinds::of_sized(&path, meta.len()) },
             hidden: name.starts_with('.'),
             size: if is_dir { 0 } else { meta.len() },
             modified: meta.modified().map(crate::time::unix).unwrap_or(0),
@@ -239,6 +239,35 @@ fn replace_ignoring_case(text: &str, find: &str, with: &str) -> String {
 
 /// What's wrong with a planned renaming, if anything: a bad or empty name, two files ending up
 /// with the same name, or a name already taken by a file that isn't being renamed.
+/// An OS error in words people use: "Permission denied (os error 13)" says nothing to most.
+pub fn plain(text: &str) -> String {
+    const WORDS: &[(&str, &str)] = &[
+        ("Permission denied", "no permission (it belongs to another user or is read-only)"),
+        ("Access is denied.", "no permission (it belongs to another user or is read-only)"),
+        ("No such file or directory", "it isn't there any more"),
+        ("The system cannot find the file specified.", "it isn't there any more"),
+        ("The system cannot find the path specified.", "it isn't there any more"),
+        ("No space left on device", "the drive is full"),
+        ("There is not enough space on the disk.", "the drive is full"),
+        ("Read-only file system", "the drive is read-only"),
+        ("Directory not empty", "the folder isn't empty"),
+        ("File exists", "something with that name is already there"),
+        ("Invalid cross-device link", "it's on another drive"),
+        ("File name too long", "the name is too long"),
+        ("being used by another process", "it's open in another app"),
+    ];
+    let mut out = text.to_string();
+    for (raw, nice) in WORDS {
+        out = out.replace(raw, nice);
+    }
+    // "(os error 13)" adds nothing once it's in words.
+    while let Some(at) = out.find(" (os error ") {
+        let Some(end) = out[at..].find(')') else { break };
+        out.replace_range(at..at + end + 1, "");
+    }
+    out
+}
+
 pub fn check_renaming(paths: &[PathBuf], new: &[String]) -> Result<(), String> {
     let mut seen = std::collections::HashSet::new();
     for (p, n) in paths.iter().zip(new) {
@@ -321,6 +350,8 @@ pub struct Progress {
     /// Bytes copied so far.
     pub done: std::sync::atomic::AtomicU64,
     pub stop: std::sync::atomic::AtomicBool,
+    /// Things not copied (pipes, sockets, devices): a move must not remove their original.
+    pub skipped: std::sync::atomic::AtomicU64,
 }
 
 impl Progress {
@@ -381,6 +412,7 @@ fn copy_tree(src: &Path, to: &Path, pr: &Progress) -> std::io::Result<()> {
         fs::copy(src, to).map(|n| pr.add(n))
     } else {
         // Pipes, sockets and devices: opening one can hang forever, and copying makes no sense.
+        pr.skipped.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         Ok(())
     }
 }
@@ -401,8 +433,18 @@ pub fn move_into(src: &Path, dir: &Path, pr: &Progress) -> Result<PathBuf, Strin
         pr.add(tree_size(&to).0);
         return Ok(to);
     }
+    let skipped = pr.skipped.load(std::sync::atomic::Ordering::Relaxed);
     copy_fresh(src, &to, pr).map_err(|e| format!("{name}: {e}"))?;
-    crate::trash::trash(src).map_err(|e| format!("copied “{name}”, but couldn't remove the original: {e}"))?;
+    if pr.skipped.load(std::sync::atomic::Ordering::Relaxed) != skipped {
+        return Err(format!("copied “{name}”, but it holds special files that can't be copied, so the original stays"));
+    }
+    // The copy is complete. The original goes to the Trash when that drive has one; a USB stick
+    // or network drive often doesn't, and then it's removed, as any move between drives does
+    // (leaving it would turn the move into a copy, and pasting again into duplicates).
+    if crate::trash::trash(src).is_err() {
+        let gone = if fs::symlink_metadata(src).is_ok_and(|m| m.is_dir()) { fs::remove_dir_all(src) } else { fs::remove_file(src) };
+        gone.map_err(|e| format!("copied “{name}”, but couldn't remove the original: {e}"))?;
+    }
     Ok(to)
 }
 

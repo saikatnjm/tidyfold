@@ -123,11 +123,15 @@ fn kind_named(s: &str) -> Option<Kind> {
     })
 }
 
-/// `>100mb` → (false, "100mb"); `<7d` → (true, "7d"); a bare value means "at least".
+/// `>100mb` → (false, "100mb"); `<=7d` → (true, "7d"); a bare value means "at least".
 fn compare(v: &str) -> Option<(bool, &str)> {
-    let v = v.trim_start_matches('=');
-    let r = if let Some(r) = v.strip_prefix('<') { (true, r) } else { (false, v.strip_prefix('>').unwrap_or(v)) };
-    (!r.1.is_empty()).then_some(r)
+    let (op, rest) = v.split_at(v.find(|c| !matches!(c, '<' | '>' | '=')).unwrap_or(v.len()));
+    let less = match op {
+        "" | "=" | ">" | ">=" | "=>" => false,
+        "<" | "<=" | "=<" => true,
+        _ => return None,
+    };
+    (!rest.is_empty()).then_some((less, rest))
 }
 
 fn number_unit(v: &str) -> Option<(f64, &str)> {
@@ -186,6 +190,7 @@ impl Names {
             }
             text.push('\n');
         }
+        text.shrink_to_fit();
         Names { text, starts }
     }
 
@@ -290,6 +295,17 @@ mod tests {
         let n = Names::build(&files);
         assert_eq!(n.find_in(&Query::parse("ext:mkv"), &files, 10, 10), vec![2, 0], "newest first");
         assert_eq!(n.find_in(&Query::parse("a ext:mkv"), &files, 10, 10), vec![0]);
+    }
+
+    #[test]
+    fn comparisons_may_include_equals() {
+        for op in ["", "=", ">", ">=", "=>"] {
+            assert_eq!(Query::parse(&format!("size:{op}100mb")).min_size, Some(100_000_000), "{op}");
+        }
+        for op in ["<", "<=", "=<"] {
+            assert_eq!(Query::parse(&format!("modified:{op}7d")).within, Some(7 * 86_400), "{op}");
+        }
+        assert_eq!(Query::parse("size:><1k size:>=").words, vec!["size:><1k", "size:>="]);
     }
 
     #[test]

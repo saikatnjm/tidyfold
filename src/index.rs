@@ -21,6 +21,41 @@ pub struct Index {
     /// Folders with nothing at all inside (not even hidden files), below the top level of each
     /// root: Desktop, Documents and the like are never suggested, even when empty.
     pub empty_dirs: Vec<FileRec>,
+    /// Folders inside a project or an app's data (see MARKERS): Clean never ticks or suggests
+    /// their duplicates, which may be parts the project needs.
+    pub projects: std::collections::HashSet<PathBuf>,
+    /// Folders we can't remove files from (another user's, read-only): Clean skips them all.
+    pub locked: std::collections::HashSet<PathBuf>,
+}
+
+impl Index {
+    /// Can this file be moved to the Trash at all?
+    pub fn removable(&self, f: &FileRec) -> bool {
+        f.path.parent().is_none_or(|d| !self.locked.contains(d))
+    }
+
+    /// Removable, and not part of a project or an app's data.
+    pub fn loose(&self, f: &FileRec) -> bool {
+        self.removable(f) && f.path.parent().is_none_or(|d| !self.projects.contains(d))
+    }
+}
+
+/// Can we add and remove files in `dir`? (Removing a file needs write access to its folder.)
+#[cfg(unix)]
+fn writable(dir: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    extern "C" {
+        fn access(path: *const std::os::raw::c_char, mode: std::os::raw::c_int) -> std::os::raw::c_int;
+    }
+    let Ok(c) = std::ffi::CString::new(dir.as_os_str().as_bytes()) else { return false };
+    // W_OK | X_OK
+    unsafe { access(c.as_ptr(), 2 | 1) == 0 }
+}
+
+/// Windows decides per file; a read-only folder is rare there, so trust the Trash to report it.
+#[cfg(not(unix))]
+fn writable(_dir: &Path) -> bool {
+    true
 }
 
 /// Folders never worth walking: caches, build output, version control, app sandboxes.
@@ -62,14 +97,67 @@ const MARKERS: &[&str] = &[
 /// Empty folders this many to a parent are a layout (cache shards, mount points), not clutter.
 const LAYOUT: usize = 6;
 
+/// Folders a Mac shows as one file: photo and film libraries, apps, projects. Taking a "copy" out
+/// of one would break it, so nothing looks inside.
+const PACKAGES: &[&str] = &[
+    "photoslibrary",
+    "photolibrary",
+    "aplibrary",
+    "musiclibrary",
+    "tvlibrary",
+    "imovielibrary",
+    "fcpbundle",
+    "logicx",
+    "band",
+    "app",
+    "bundle",
+    "framework",
+    "xcodeproj",
+    "xcworkspace",
+    "sparsebundle",
+    "backupbundle",
+    "rtfd",
+    "pages",
+    "numbers",
+    "key",
+    "lrdata",
+    "lrlibrary",
+    "pvm",
+    "utm",
+    "vmwarevm",
+];
+
 fn skip_dir(name: &str) -> bool {
-    name.starts_with('.') || SKIP.contains(&name)
+    let package = name.rsplit_once('.').is_some_and(|(_, ext)| PACKAGES.iter().any(|p| ext.eq_ignore_ascii_case(p)));
+    name.starts_with('.') || package || SKIP.contains(&name)
+}
+
+/// Kept only in the cloud (OneDrive, iCloud Drive): reading it would download it, so Clean never
+/// compares it. It takes no space here anyway.
+fn cloud_only(path: &Path) -> bool {
+    let Ok(m) = std::fs::symlink_metadata(path) else { return false };
+    #[cfg(windows)]
+    {
+        // FILE_ATTRIBUTE_OFFLINE, RECALL_ON_OPEN and RECALL_ON_DATA_ACCESS
+        std::os::windows::fs::MetadataExt::file_attributes(&m) & (0x1000 | 0x4_0000 | 0x40_0000) != 0
+    }
+    #[cfg(target_os = "macos")]
+    {
+        // SF_DATALESS
+        std::os::macos::fs::MetadataExt::st_flags(&m) & 0x4000_0000 != 0
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        let _ = m;
+        false
+    }
 }
 
 /// Walks `roots`, counting files into `seen` so the UI can show progress. Stops early when `stop` is set.
 pub fn build(roots: &[PathBuf], seen: &AtomicU64, stop: &AtomicBool) -> Index {
     let mut files = Vec::new();
     let mut empty_dirs = Vec::new();
+    let (mut projects, mut locked) = (std::collections::HashSet::new(), std::collections::HashSet::new());
     // Each folder carries whether it sits inside a project or app (see MARKERS).
     let mut stack: Vec<(PathBuf, bool)> = roots.iter().map(|r| (r.clone(), false)).collect();
     while let Some((dir, inside)) = stack.pop() {
@@ -81,7 +169,16 @@ pub fn build(roots: &[PathBuf], seen: &AtomicU64, stop: &AtomicBool) -> Index {
         };
         let entries: Vec<_> = read.flatten().collect();
         let any = !entries.is_empty();
-        let inside = inside || entries.iter().any(|e| MARKERS.iter().any(|m| e.file_name() == **m));
+        // A marker right in a root (a stray ~/package.json, a dotfiles ~/.git) doesn't make the
+        // whole home folder a project.
+        let is_root = roots.contains(&dir);
+        let inside = inside || (!is_root && entries.iter().any(|e| MARKERS.iter().any(|m| e.file_name() == **m)));
+        if inside {
+            projects.insert(dir.clone());
+        }
+        if !writable(&dir) {
+            locked.insert(dir.clone());
+        }
         for e in entries {
             let Ok(ft) = e.file_type() else { continue };
             let name = e.file_name();
@@ -92,9 +189,11 @@ pub fn build(roots: &[PathBuf], seen: &AtomicU64, stop: &AtomicBool) -> Index {
                 }
             } else if ft.is_file() && !name.starts_with('.') {
                 let Ok(m) = e.metadata() else { continue };
-                let path = e.path();
+                // Joining a name to its folder reserves up to twice the room: give it back.
+                let mut path = e.path();
+                path.shrink_to_fit();
                 files.push(FileRec {
-                    kind: kinds::of(&path, false),
+                    kind: kinds::of_sized(&path, m.len()),
                     size: m.len(),
                     modified: m.modified().map(crate::time::unix).unwrap_or(0),
                     path,
@@ -103,7 +202,9 @@ pub fn build(roots: &[PathBuf], seen: &AtomicU64, stop: &AtomicBool) -> Index {
             }
         }
         let top = roots.iter().any(|r| dir == *r || dir.parent() == Some(r.as_path()));
-        if !any && !top && !inside {
+        // An empty folder goes only if its own folder lets us remove it.
+        let parent_ok = dir.parent().is_some_and(writable);
+        if !any && !top && !inside && parent_ok {
             if let Ok(m) = std::fs::symlink_metadata(&dir) {
                 let modified = m.modified().map(crate::time::unix).unwrap_or(0);
                 empty_dirs.push(FileRec { path: dir, size: 0, modified, kind: Kind::Folder });
@@ -115,7 +216,8 @@ pub fn build(roots: &[PathBuf], seen: &AtomicU64, stop: &AtomicBool) -> Index {
         *per_parent.entry(d.path.parent().unwrap_or(&d.path).to_path_buf()).or_default() += 1;
     }
     empty_dirs.retain(|d| per_parent.get(d.path.parent().unwrap_or(&d.path)).is_some_and(|&n| n < LAYOUT));
-    Index { files, empty_dirs }
+    files.shrink_to_fit();
+    Index { files, empty_dirs, projects, locked }
 }
 
 impl Index {
@@ -160,7 +262,7 @@ impl Index {
         }
         let mut sets = Vec::new();
         for group in by_size.into_values().filter(|g| g.len() > 1) {
-            let group = one_per_inode(group);
+            let group: Vec<&FileRec> = one_per_inode(group).into_iter().filter(|f| !cloud_only(&f.path)).collect();
             if group.len() < 2 {
                 continue;
             }
@@ -355,6 +457,9 @@ mod tests {
         fs::write(d.join(".cache/b.jpg"), "b").unwrap();
         fs::write(d.join("code/node_modules/c.jpg"), "c").unwrap();
         fs::write(d.join(".hidden.jpg"), "d").unwrap();
+        // A Mac's photo library is one thing: its insides are never offered as copies.
+        fs::create_dir_all(d.join("Photos Library.photoslibrary/originals/0")).unwrap();
+        fs::write(d.join("Photos Library.photoslibrary/originals/0/a.jpg"), "a").unwrap();
         fs::write(d.join("song.mp3"), "e").unwrap();
         let idx = index_of(&d);
         assert_eq!(idx.files.len(), 2);
