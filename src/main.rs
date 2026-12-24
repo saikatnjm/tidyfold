@@ -19,6 +19,7 @@ mod theme;
 mod thumbs;
 mod time;
 mod trash;
+mod update;
 
 use eframe::egui;
 
@@ -38,6 +39,15 @@ const SIGNATURE: &str = r#"
   Built by Saikat · https://saikatroy.netlify.app/ · https://buymeacoffee.com/njmsaikat · https://github.com/saikatnjm
 "#;
 
+/// The window and taskbar icon: the same picture as the app menu's, built into the program.
+fn icon() -> egui::IconData {
+    let img = image::load_from_memory(include_bytes!("../packaging/icons/tidyfold.png")).map(|i| i.into_rgba8());
+    match img {
+        Ok(i) => egui::IconData { width: i.width(), height: i.height(), rgba: i.into_raw() },
+        Err(_) => egui::IconData::default(),
+    }
+}
+
 fn main() -> eframe::Result {
     if std::env::args().any(|a| a == "--version") {
         println!("tidyfold {}", env!("CARGO_PKG_VERSION"));
@@ -49,7 +59,8 @@ fn main() -> eframe::Result {
             .with_inner_size([1180.0, 760.0])
             .with_min_inner_size([720.0, 460.0])
             .with_title(APP_NAME)
-            .with_app_id("tidyfold"),
+            .with_app_id("tidyfold")
+            .with_icon(icon()),
         ..Default::default()
     };
     eframe::run_native(APP_NAME, options, Box::new(|cc| Ok(Box::new(app::App::new(cc)))))

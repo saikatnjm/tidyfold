@@ -25,6 +25,7 @@
 <link rel="stylesheet" href="demo.css">
 <script src="signature.js" defer></script>
 <script src="demo.js" defer></script>
+<script src="download.js" defer></script>
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -34,6 +35,7 @@
   "applicationCategory": "UtilitiesApplication",
   "operatingSystem": "Windows, macOS, Linux",
   "softwareVersion": "0.1",
+  "downloadUrl": "https://tidyfold.pages.dev/install",
   "license": "https://opensource.org/licenses/MIT",
   "url": "https://tidyfold.pages.dev/",
   "codeRepository": "https://github.com/saikatnjm/tidyfold",
@@ -43,7 +45,7 @@
   "author": { "@type": "Person", "name": "Saikat Roy", "url": "https://saikatroy.netlify.app/" }
 }
 </script>
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Is Tidyfold free?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Free and open source under the MIT license. No account, no ads, no tracking."}}, {"@type": "Question", "name": "Can it delete something I need?", "acceptedAnswer": {"@type": "Answer", "text": "No. Tidyfold never deletes for good: everything goes to your system's Trash (or Recycle Bin), with Undo right on screen. On drives without a Recycle Bin, it refuses rather than deleting permanently."}}, {"@type": "Question", "name": "Does it upload my files?", "acceptedAnswer": {"@type": "Answer", "text": "No. Tidyfold never connects to the internet. The future AI features are optional, can run fully on your computer, and by default would only see file names and sizes."}}, {"@type": "Question", "name": "Is it a CCleaner alternative?", "acceptedAnswer": {"@type": "Answer", "text": "For your own files, yes: duplicates, large files, old downloads and screenshots, safely and for free. Cleaning system junk and caches is planned for v0.4."}}, {"@type": "Question", "name": "Is it like Files by Google for PC?", "acceptedAnswer": {"@type": "Answer", "text": "It's inspired by the same ideas (browse by category, one-click clean-up) and built for the desktop. Tidyfold is an independent project, not affiliated with Google."}}, {"@type": "Question", "name": "How do I install it?", "acceptedAnswer": {"@type": "Answer", "text": "Ready-made downloads arrive with the first release. Until then, build it from source in one command with Rust installed: git clone https://github.com/saikatnjm/tidyfold, then cd tidyfold && cargo build --release."}}]}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Is Tidyfold free?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Free and open source under the MIT license. No account, no ads, no tracking."}}, {"@type": "Question", "name": "Can it delete something I need?", "acceptedAnswer": {"@type": "Answer", "text": "No. Tidyfold never deletes for good: everything goes to your system's Trash (or Recycle Bin), with Undo right on screen. On drives without a Recycle Bin, it refuses rather than deleting permanently."}}, {"@type": "Question", "name": "Does it upload my files?", "acceptedAnswer": {"@type": "Answer", "text": "No. Tidyfold never uploads or sends your files. The only time it goes online is a small check for a new version, at most once a day, which you can turn off in About (F1); it sends nothing about your files. The future AI features are optional, can run fully on your computer, and by default would only see file names and sizes."}}, {"@type": "Question", "name": "Is it a CCleaner alternative?", "acceptedAnswer": {"@type": "Answer", "text": "For your own files, yes: duplicates, large files, old downloads and screenshots, safely and for free. Cleaning system junk and caches is planned for v0.4."}}, {"@type": "Question", "name": "Is it like Files by Google for PC?", "acceptedAnswer": {"@type": "Answer", "text": "It's inspired by the same ideas (browse by category, one-click clean-up) and built for the desktop. Tidyfold is an independent project, not affiliated with Google."}}, {"@type": "Question", "name": "How do I install it?", "acceptedAnswer": {"@type": "Answer", "text": "Download the latest version from https://tidyfold.pages.dev/install: a portable .exe for Windows, a .dmg for Apple Silicon or Intel Macs, and a .deb or .tar.gz for Linux. Or install with one line. Linux and macOS: curl -fsSL https://tidyfold.pages.dev/install.sh | sh . Windows PowerShell: irm https://tidyfold.pages.dev/install.ps1 | iex"}}]}</script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -56,6 +58,7 @@
       <a class="l" href="#next">AI &amp; MCP</a>
       <a class="l" href="compare">Compare</a>
       <a class="l" href="#faq">FAQ</a>
+      <a class="l keep" href="/install">Install</a>
     </nav>
     <a class="btn" href="https://github.com/saikatnjm/tidyfold"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>GitHub</a>
   </div>
@@ -68,9 +71,11 @@
     <h1 id="title">Your files,<br> <em>tidy and findable.</em></h1>
     <p class="lead">A small, native file manager with a cleaner built in. See what's taking up space, preview anything, and never lose a file.</p>
     <div class="actions">
-      <a class="btn" href="https://github.com/saikatnjm/tidyfold"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>Get it on GitHub</a>
+      <a class="btn dl" data-dl href="/install#download"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m-5-4 5 5 5-5M5 20h14"/></svg><span data-dl-label>Download Tidyfold</span></a>
       <a class="btn ghost" href="#demo">Try the demo</a>
     </div>
+    <p class="dl-meta">Latest version · free · ~8 MB<span data-dl-alt hidden></span></p>
+    <p class="others">Other systems: <a href="https://github.com/saikatnjm/tidyfold/releases/latest/download/Tidyfold-windows-x64.exe">Windows</a> · <a href="https://github.com/saikatnjm/tidyfold/releases/latest/download/Tidyfold-macos-aarch64.dmg">Mac (Apple Silicon)</a> · <a href="https://github.com/saikatnjm/tidyfold/releases/latest/download/Tidyfold-macos-x64.dmg">Mac (Intel)</a> · <a href="https://github.com/saikatnjm/tidyfold/releases/latest/download/Tidyfold-linux-x86_64.deb">Linux .deb</a> · <a href="https://github.com/saikatnjm/tidyfold/releases/latest/download/Tidyfold-linux-x86_64.tar.gz">Linux .tar.gz</a> · <a href="/install">Install steps</a></p>
     <ul class="facts" aria-label="At a glance"><li>Free</li><li>Open source (MIT)</li><li>About 8 MB</li><li>Windows, macOS, Linux</li></ul>
     <div class="stage">
       <figure class="frame"><img src="screenshot-thumbnails.png" width="1180" height="760" fetchpriority="high" alt="Tidyfold showing a folder of holiday photos as thumbnails, with a preview and details panel on the right"></figure>
@@ -249,11 +254,10 @@
     <div class="qa rv">
       <details><summary>Is Tidyfold free?</summary><p>Yes. Free and open source under the MIT license. No account, no ads, no tracking.</p></details>
       <details><summary>Can it delete something I need?</summary><p>No. Tidyfold never deletes for good: everything goes to your system's Trash (or Recycle Bin), with Undo right on screen. On drives without a Recycle Bin, it refuses rather than deleting permanently.</p></details>
-      <details><summary>Does it upload my files?</summary><p>No. Tidyfold never connects to the internet. The future AI features are optional, can run fully on your computer, and by default would only see file names and sizes.</p></details>
+      <details><summary>Does it upload my files?</summary><p>No. Tidyfold never uploads or sends your files. The only time it goes online is a small check for a new version, at most once a day, which you can turn off in About (F1); it sends nothing about your files. The future AI features are optional, can run fully on your computer, and by default would only see file names and sizes.</p></details>
       <details><summary>Is it a CCleaner alternative?</summary><p>For your own files, yes: duplicates, large files, old downloads and screenshots, safely and for free. Cleaning system junk and caches is planned for v0.4.</p></details>
       <details><summary>Is it like Files by Google for PC?</summary><p>It's inspired by the same ideas (browse by category, one-click clean-up) and built for the desktop. Tidyfold is an independent project, not affiliated with Google.</p></details>
-      <details><summary>How do I install it?</summary><p>Ready-made downloads arrive with the first release. Until then, build it from source in one command with Rust installed:</p><pre><code>git clone https://github.com/saikatnjm/tidyfold
-cd tidyfold &amp;&amp; cargo build --release</code></pre></details>
+      <details><summary>How do I install it?</summary><p>Download it for <a href="https://github.com/saikatnjm/tidyfold/releases/latest/download/Tidyfold-windows-x64.exe">Windows</a> (portable, no install), <a href="https://github.com/saikatnjm/tidyfold/releases/latest/download/Tidyfold-macos-aarch64.dmg">Apple Silicon Macs</a>, <a href="https://github.com/saikatnjm/tidyfold/releases/latest/download/Tidyfold-macos-x64.dmg">Intel Macs</a>, or Linux (<a href="https://github.com/saikatnjm/tidyfold/releases/latest/download/Tidyfold-linux-x86_64.deb">.deb</a> or <a href="https://github.com/saikatnjm/tidyfold/releases/latest/download/Tidyfold-linux-x86_64.tar.gz">.tar.gz</a>). Or use one line. Linux and macOS:</p><pre class="cmd"><code>curl -fsSL https://tidyfold.pages.dev/install.sh | sh</code></pre><p>Windows PowerShell:</p><pre class="cmd"><code>irm https://tidyfold.pages.dev/install.ps1 | iex</code></pre><p><a href="/install">Full install and update steps</a>, including first-run warnings.</p></details>
     </div>
   </div>
 </section>
@@ -264,10 +268,11 @@ cd tidyfold &amp;&amp; cargo build --release</code></pre></details>
     <h2>Give your files some room.</h2>
     <p class="sub">Free and open source (MIT). About 8 MB. No account, no cloud, nothing uploaded.</p>
     <div class="actions">
-      <a class="btn" href="https://github.com/saikatnjm/tidyfold">Get Tidyfold on GitHub</a>
+      <a class="btn dl" data-dl href="/install#download"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m-5-4 5 5 5-5M5 20h14"/></svg><span data-dl-label>Download Tidyfold</span></a>
       <a class="btn ghost" href="compare">Compare</a>
     </div>
-    <p class="small">Version 0.1. Installers arrive with the first release; for now it builds from source.</p>
+    <p class="dl-meta">Latest version · free · ~8 MB<span data-dl-alt hidden></span></p>
+    <p class="others">Other systems: <a href="https://github.com/saikatnjm/tidyfold/releases/latest/download/Tidyfold-windows-x64.exe">Windows</a> · <a href="https://github.com/saikatnjm/tidyfold/releases/latest/download/Tidyfold-macos-aarch64.dmg">Mac (Apple Silicon)</a> · <a href="https://github.com/saikatnjm/tidyfold/releases/latest/download/Tidyfold-macos-x64.dmg">Mac (Intel)</a> · <a href="https://github.com/saikatnjm/tidyfold/releases/latest/download/Tidyfold-linux-x86_64.deb">Linux .deb</a> · <a href="https://github.com/saikatnjm/tidyfold/releases/latest/download/Tidyfold-linux-x86_64.tar.gz">Linux .tar.gz</a> · <a href="/install">Install steps</a></p>
   </div>
 </div>
 </main>
@@ -276,7 +281,7 @@ cd tidyfold &amp;&amp; cargo build --release</code></pre></details>
   <div class="wrap">
     <div class="cols">
       <div><a class="brand" href="./"><img src="icon.svg" alt="" width="26" height="26">Tidyfold</a><p>Your files, tidy and findable. A free, open-source file manager with a cleaner built in.</p></div>
-      <nav aria-label="Product"><h3>Product</h3><ul><li><a href="#demo">Live demo</a></li><li><a href="#clean">Clean</a></li><li><a href="#preview">Preview</a></li><li><a href="#search">Search</a></li><li><a href="#faq">FAQ</a></li></ul></nav>
+      <nav aria-label="Product"><h3>Product</h3><ul><li><a href="#demo">Live demo</a></li><li><a href="#clean">Clean</a></li><li><a href="#preview">Preview</a></li><li><a href="#search">Search</a></li><li><a href="#faq">FAQ</a></li><li><a href="/install">Install</a></li></ul></nav>
       <nav aria-label="Comparisons"><h3>Compare</h3><ul><li><a href="compare">All comparisons</a></li><li><a href="vs-files-by-google">Files by Google for PC</a></li><li><a href="vs-ccleaner">CCleaner alternative</a></li><li><a href="vs-windows-explorer">Explorer alternative</a></li></ul></nav>
       <div><h3>Made by</h3><ul><li><a href="https://saikatroy.netlify.app/">Saikat Roy</a></li><li><a href="https://github.com/saikatnjm/tidyfold">Source on GitHub</a></li><li><a href="https://buymeacoffee.com/njmsaikat">Buy me a coffee</a></li></ul></div>
     </div>

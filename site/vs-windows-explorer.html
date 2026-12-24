@@ -22,6 +22,7 @@
 <link rel="icon" type="image/svg+xml" href="icon.svg">
 <link rel="stylesheet" href="site.css">
 <script src="signature.js" defer></script>
+<script src="download.js" defer></script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Windows File Explorer alternative with a built-in cleaner – Tidyfold", "description": "A free, open-source Windows File Explorer alternative with a cleaner built in: duplicate and large file finder, previews and Recycle Bin with Undo. No account.", "url": "https://tidyfold.pages.dev/vs-windows-explorer", "dateModified": "2026-12-24", "inLanguage": "en"}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Tidyfold", "item": "https://tidyfold.pages.dev/"}, {"@type": "ListItem", "position": 2, "name": "Compare", "item": "https://tidyfold.pages.dev/compare"}, {"@type": "ListItem", "position": 3, "name": "vs File Explorer", "item": "https://tidyfold.pages.dev/vs-windows-explorer"}]}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Does Tidyfold replace File Explorer?", "acceptedAnswer": {"@type": "Answer", "text": "No. It is a separate app. File Explorer stays on your PC."}}, {"@type": "Question", "name": "Can Windows File Explorer find duplicate files?", "acceptedAnswer": {"@type": "Answer", "text": "It has no built-in duplicate finder. Tidyfold has one, which checks files byte for byte."}}, {"@type": "Question", "name": "Does Tidyfold have tabs?", "acceptedAnswer": {"@type": "Answer", "text": "Not yet."}}]}</script>
@@ -37,6 +38,7 @@
       <a class="l" href="./#next">AI &amp; MCP</a>
       <a class="l" href="compare">Compare</a>
       <a class="l" href="./#faq">FAQ</a>
+      <a class="l keep" href="/install">Install</a>
     </nav>
     <a class="btn" href="https://github.com/saikatnjm/tidyfold"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>GitHub</a>
   </div>
@@ -75,9 +77,11 @@
 <ul><li>You rely on tabs.</li><li>You work with network drives or cloud folders all day.</li><li>You don't want to install anything.</li></ul>
 <p>Tidyfold doesn't replace Explorer inside Windows. Both can be on the same PC, so use whichever suits the job.</p>
 <h2>Installing</h2>
-<p>Ready-made installers aren't out yet. For now you build Tidyfold from source, with Rust installed:</p>
-<pre><code>git clone https://github.com/saikatnjm/tidyfold
-cd tidyfold &amp;&amp; cargo build --release</code></pre>
+<p><a href="/install#download">Download the latest version</a> for Windows, macOS or Linux, or use one line. Linux and macOS:</p>
+<pre class="cmd"><code>curl -fsSL https://tidyfold.pages.dev/install.sh | sh</code></pre>
+<p>Windows PowerShell:</p>
+<pre class="cmd"><code>irm https://tidyfold.pages.dev/install.ps1 | iex</code></pre>
+<p><a href="/install">Install and update steps</a></p>
 <h2>Questions</h2>
 <details><summary>Does Tidyfold replace File Explorer?</summary><p>No. It is a separate app. File Explorer stays on your PC.</p></details>
 <details><summary>Can Windows File Explorer find duplicate files?</summary><p>It has no built-in duplicate finder. Tidyfold has one, which checks files byte for byte.</p></details>
@@ -88,8 +92,8 @@ cd tidyfold &amp;&amp; cargo build --release</code></pre>
 <img src="icon.svg" alt="" width="64" height="64">
 <h2>Try Tidyfold</h2>
 <p>Free and open source (MIT). About 8 MB. No account, nothing uploaded.</p>
-<div class="actions"><a class="btn" href="https://github.com/saikatnjm/tidyfold"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>Get Tidyfold on GitHub</a></div>
-<p class="small">Version 0.1. Installers aren't out yet, so for now it builds from source.</p>
+<div class="actions"><a class="btn dl" data-dl href="/install#download"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m-5-4 5 5 5-5M5 20h14"/></svg><span data-dl-label>Download Tidyfold</span></a></div>
+<p class="small">Free downloads for Windows, macOS and Linux. <a href="/install">Install steps</a></p>
 </div>
 </div>
 </main>
@@ -98,7 +102,7 @@ cd tidyfold &amp;&amp; cargo build --release</code></pre>
   <div class="wrap">
     <div class="cols">
       <div><a class="brand" href="./"><img src="icon.svg" alt="" width="26" height="26">Tidyfold</a><p>Your files, tidy and findable. A free, open-source file manager with a cleaner built in.</p></div>
-      <nav aria-label="Product"><h3>Product</h3><ul><li><a href="./#demo">Live demo</a></li><li><a href="./#clean">Clean</a></li><li><a href="./#preview">Preview</a></li><li><a href="./#search">Search</a></li><li><a href="./#faq">FAQ</a></li></ul></nav>
+      <nav aria-label="Product"><h3>Product</h3><ul><li><a href="./#demo">Live demo</a></li><li><a href="./#clean">Clean</a></li><li><a href="./#preview">Preview</a></li><li><a href="./#search">Search</a></li><li><a href="./#faq">FAQ</a></li><li><a href="/install">Install</a></li></ul></nav>
       <nav aria-label="Comparisons"><h3>Compare</h3><ul><li><a href="compare">All comparisons</a></li><li><a href="vs-files-by-google">Files by Google for PC</a></li><li><a href="vs-ccleaner">CCleaner alternative</a></li><li><a href="vs-windows-explorer">Explorer alternative</a></li></ul></nav>
       <div><h3>Made by</h3><ul><li><a href="https://saikatroy.netlify.app/">Saikat Roy</a></li><li><a href="https://github.com/saikatnjm/tidyfold">Source on GitHub</a></li><li><a href="https://buymeacoffee.com/njmsaikat">Buy me a coffee</a></li></ul></div>
     </div>

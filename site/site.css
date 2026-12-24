@@ -272,3 +272,37 @@ pre { background: var(--card); border: 1px solid var(--line); border-radius: 12p
   *, *::before, *::after { animation: none !important; transition: none !important; }
   .rv-on .rv { opacity: 1; transform: none; }
 }
+
+/* downloads and commands */
+.dl-meta { margin-top: 12px; font-size: 14px; color: var(--muted); }
+.others { max-width: 46em; margin: 8px auto 0; font-size: 14px; color: var(--muted); }
+.page .others, .page .dl-meta { margin-left: 0; color: var(--muted); }
+.page .actions { justify-content: flex-start; }
+.page .cta .actions { justify-content: center; }
+.page .btn { color: var(--on-btn); }
+.page .btn.ghost { color: var(--text); }
+.cta .dl-meta, .page .cta .dl-meta { margin-left: auto; margin-right: auto; }
+.cmdw { position: relative; margin: 0 0 16px; text-align: left; }
+.cmdw pre.cmd { margin: 0; padding-right: 86px; }
+pre.cmd { white-space: pre-wrap; overflow-wrap: anywhere; text-align: left; }
+details > .cmdw { margin: -6px 0 22px; }
+details > .cmdw pre.cmd { color: var(--text); }
+.cpy { position: absolute; top: 9px; right: 9px; padding: 5px 12px; font: 600 13px var(--sans); color: var(--muted); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+.cpy:hover { color: var(--text); border-color: var(--moss); }
+.toc { display: flex; flex-wrap: wrap; gap: 8px; margin: 34px 0 0; }
+.toc a { padding: 5px 13px; font-size: 14px; text-decoration: none; border: 1px solid var(--line); border-radius: 99px; background: var(--card); color: var(--muted); }
+.toc a:hover { color: var(--text); border-color: var(--moss); }
+.page .files { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 24px 0 16px; padding: 0; list-style: none; }
+.page .files li { display: flex; flex-direction: column; margin: 0; min-width: 0; }
+.page .files h3 { margin: 0 0 4px; }
+.page .files p { flex: 1; margin: 0 0 16px; }
+.files small { margin-top: 8px; font: 12px var(--mono); color: var(--muted); text-align: center; overflow-wrap: anywhere; }
+.note-box { padding: 16px 18px; border-radius: 14px; border: 1px solid var(--line); border-left: 3px solid var(--moss); background: var(--card); }
+.page .note-box p { margin: 0; }
+.install code { overflow-wrap: anywhere; }
+.install [id] { scroll-margin-top: 8px; }
+@media (max-width: 900px) { .nav .l.keep { display: inline-block; } }
+@media (max-width: 600px) {
+  .page .files { grid-template-columns: 1fr; }
+  .cmdw pre.cmd { padding-right: 18px; padding-top: 46px; }
+}

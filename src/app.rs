@@ -94,6 +94,13 @@ struct PasteJob {
 /// A drive's (total, free) bytes.
 type Space = (u64, u64);
 
+/// News from the update thread.
+enum UpdateNews {
+    /// The latest release on GitHub (None: no answer), and whether the person asked (Check now).
+    Latest(Option<String>, bool),
+    Installed(Result<PathBuf, String>),
+}
+
 /// (old path, new path) of a file that was moved, copied or renamed.
 type Pair = (PathBuf, PathBuf);
 
@@ -214,6 +221,12 @@ pub struct App {
     uninstall: Option<crate::apps::AppInfo>,
     /// The About window is open.
     about: bool,
+    update: crate::update::Update,
+    update_rx: Option<Receiver<UpdateNews>>,
+    /// "Later" was pressed: no bar until the next start.
+    update_later: bool,
+    check_updates: bool,
+    last_check: i64,
     toast: Option<Toast>,
     rename: Option<(PathBuf, String, bool)>,
     rename_many: Option<RenameMany>,
@@ -324,6 +337,12 @@ impl App {
             band: None,
             // TIDYFOLD_ABOUT opens it, for screenshots.
             about: std::env::var_os("TIDYFOLD_ABOUT").is_some(),
+            // TIDYFOLD_UPDATE=0.2.0 shows the bar, for screenshots.
+            update: std::env::var("TIDYFOLD_UPDATE").map_or(crate::update::Update::None, crate::update::Update::Available),
+            update_rx: None,
+            update_later: false,
+            check_updates: saved.check_updates,
+            last_check: saved.last_check,
             trash_is_undo: false,
             cursor: None,
             item_rects: Vec::new(),
@@ -363,6 +382,10 @@ impl App {
         app.start_index(&cc.egui_ctx);
         app.start_apps(&cc.egui_ctx);
         app.check_space(&cc.egui_ctx);
+        // At most once a day, and never in screenshot mode.
+        if app.shot.is_none() && app.check_updates && crate::time::now() - app.last_check > 86_400 {
+            app.check_for_update(&cc.egui_ctx, false);
+        }
         app.load(start);
         // Screenshots of search: an Everywhere query to show once the index is in.
         if let Ok(q) = std::env::var("TIDYFOLD_SEARCH") {
@@ -385,6 +408,8 @@ impl App {
             show_hidden: self.show_hidden,
             show_info: self.show_info,
             favorites: self.favorites.clone(),
+            check_updates: self.check_updates,
+            last_check: self.last_check,
         };
         if now != self.saved {
             now.save();
@@ -473,7 +498,135 @@ impl App {
         self.index_rx = Some(rx);
     }
 
+    /// Asks GitHub for the latest version, off the window's thread.
+    fn check_for_update(&mut self, ctx: &egui::Context, asked: bool) {
+        if self.update_rx.is_some() {
+            return;
+        }
+        let (tx, rx) = channel();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(UpdateNews::Latest(crate::update::latest(), asked));
+            ctx.request_repaint();
+        });
+        self.update_rx = Some(rx);
+    }
+
+    fn start_update(&mut self, ctx: &egui::Context) {
+        let crate::update::Update::Available(v) = self.update.clone() else { return };
+        if self.shot.is_some() {
+            return;
+        }
+        self.update = crate::update::Update::Running(v.clone());
+        let (tx, rx) = channel();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(UpdateNews::Installed(crate::update::install(&v)));
+            ctx.request_repaint();
+        });
+        self.update_rx = Some(rx);
+    }
+
+    fn poll_update(&mut self, ctx: &egui::Context) {
+        use crate::update::Update;
+        let Some(news) = self.update_rx.as_ref().and_then(|rx| rx.try_recv().ok()) else { return };
+        self.update_rx = None;
+        match news {
+            UpdateNews::Latest(found, asked) => {
+                if found.is_some() {
+                    self.last_check = crate::time::now();
+                }
+                match found {
+                    Some(v) if crate::update::newer(&v) => {
+                        self.update = Update::Available(v);
+                        self.update_later = false;
+                    }
+                    Some(_) if asked => self.say(format!("You have the latest version ({})", env!("CARGO_PKG_VERSION")), false, ctx),
+                    None if asked => self.say("Couldn't reach GitHub to check. Try again later".into(), false, ctx),
+                    _ => {}
+                }
+            }
+            UpdateNews::Installed(Ok(exe)) => self.update = Update::Done(exe),
+            UpdateNews::Installed(Err(e)) => {
+                if let Update::Running(v) = &self.update {
+                    let v = v.clone();
+                    open_path(Path::new(&crate::update::steps_page()));
+                    self.update = Update::Failed(format!(
+                        "Couldn't install {v} by itself ({e}). The steps for your system are open in your browser."
+                    ));
+                }
+            }
+        }
+    }
+
+    /// The bar at the top when a new version is out.
+    fn update_bar(&mut self, ui: &mut egui::Ui, p: &Pal) {
+        use crate::update::Update;
+        if self.update == Update::None || self.update_later {
+            return;
+        }
+        let ctx = ui.ctx().clone();
+        egui::Panel::top("update").frame(Frame::new().fill(p.accent_soft).inner_margin(Margin::symmetric(14, 7))).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                let (r, _) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
+                icons::paint(ui.painter(), r, Kind::Folder, "", p);
+                match self.update.clone() {
+                    Update::Available(v) => {
+                        ui.label(RichText::new(format!("Tidyfold {v} is out.")).strong());
+                        ui.label(RichText::new(format!("You have {}.", env!("CARGO_PKG_VERSION"))).color(p.muted));
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if ui.button("Later").clicked() {
+                                self.update_later = true;
+                            }
+                            if ui.button("What's new").clicked() {
+                                open_path(Path::new(&crate::update::release_page(&v)));
+                            }
+                            let now = Button::new(RichText::new("Update now").color(Color32::WHITE).strong()).fill(p.accent);
+                            if ui.add(now).on_hover_text("Downloads it, checks it, and installs it over this copy").clicked() {
+                                self.start_update(&ctx);
+                            }
+                        });
+                    }
+                    Update::Running(v) => {
+                        ui.add(egui::Spinner::new().size(14.0));
+                        ui.label(format!("Installing Tidyfold {v}…"));
+                        ui.label(RichText::new("You can keep working.").color(p.muted));
+                    }
+                    Update::Done(exe) => {
+                        ui.label(RichText::new("The new version is installed.").strong());
+                        ui.label(RichText::new("Restart Tidyfold to use it.").color(p.muted));
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if ui.button("Later").clicked() {
+                                self.update_later = true;
+                            }
+                            let go = Button::new(RichText::new("Restart now").color(Color32::WHITE).strong()).fill(p.accent);
+                            if ui.add(go).clicked() {
+                                if self.paste_job.is_some() {
+                                    self.say("Wait for the copy to finish, then restart".into(), false, &ctx);
+                                } else if crate::update::restart(&exe) {
+                                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                                } else {
+                                    self.say("Couldn't start the new version. Close Tidyfold and open it again".into(), false, &ctx);
+                                }
+                            }
+                        });
+                    }
+                    Update::Failed(text) => {
+                        ui.add(egui::Label::new(text).truncate());
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if ui.button("Close").clicked() {
+                                self.update = Update::None;
+                            }
+                        });
+                    }
+                    Update::None => {}
+                }
+            });
+        });
+    }
+
     fn poll(&mut self, ctx: &egui::Context) {
+        self.poll_update(ctx);
         if let Some(idx) = self.index_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
             self.index_rx = None;
             self.names = crate::search::Names::build(&idx.files);
@@ -2278,6 +2431,16 @@ impl App {
                         ui.add_space(12.0);
                     }
                 });
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    ui.add_space(((ui.available_width() - 290.0) / 2.0).max(0.0));
+                    ui.checkbox(&mut self.check_updates, "Tell me about new versions")
+                        .on_hover_text("Once a day, asks GitHub for the latest version number. Sends nothing about your files.");
+                    let busy = self.update_rx.is_some();
+                    if ui.add_enabled(!busy, Button::new(if busy { "Checking…" } else { "Check now" })).clicked() {
+                        self.check_for_update(ui.ctx(), true);
+                    }
+                });
                 ui.add_space(8.0);
                 ui.label(RichText::new("MIT license · made by Saikat Roy").size(11.5).color(p.muted));
                 ui.add_space(8.0);
@@ -2768,6 +2931,7 @@ impl eframe::App for App {
         self.thumbs.begin_frame();
         let mut actions = self.keys(&ctx);
         self.sidebar(ui, &p, &mut actions);
+        self.update_bar(ui, &p);
         self.toolbar(ui, &p, &mut actions);
         self.status(ui, &p, &mut actions);
         let target = self.info_target();

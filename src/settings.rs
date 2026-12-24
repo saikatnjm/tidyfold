@@ -14,11 +14,24 @@ pub struct Settings {
     pub show_info: bool,
     /// Folders pinned to the sidebar, in the order they were added.
     pub favorites: Vec<PathBuf>,
+    /// Look for a new version (at most once a day). Sends nothing about the person's files.
+    pub check_updates: bool,
+    /// When it last looked, in Unix seconds.
+    pub last_check: i64,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { grid: true, sort: Sort::Name, ascending: true, show_hidden: false, show_info: true, favorites: Vec::new() }
+        Settings {
+            grid: true,
+            sort: Sort::Name,
+            ascending: true,
+            show_hidden: false,
+            show_info: true,
+            favorites: Vec::new(),
+            check_updates: true,
+            last_check: 0,
+        }
     }
 }
 
@@ -56,6 +69,8 @@ impl Settings {
                 "show_hidden" => s.show_hidden = yes,
                 "show_details" => s.show_info = yes,
                 "favorite" if !v.is_empty() => s.favorites.push(unescape(v)),
+                "check_updates" => s.check_updates = yes,
+                "last_update_check" => s.last_check = v.parse().unwrap_or(0),
                 _ => {}
             }
         }
@@ -69,6 +84,8 @@ impl Settings {
         out += &format!("ascending = {}\n", self.ascending);
         out += &format!("show_hidden = {}\n", self.show_hidden);
         out += &format!("show_details = {}\n", self.show_info);
+        out += &format!("check_updates = {}\n", self.check_updates);
+        out += &format!("last_update_check = {}\n", self.last_check);
         for f in &self.favorites {
             out += &format!("favorite = {}\n", escape(f));
         }
@@ -168,6 +185,8 @@ mod tests {
             show_hidden: true,
             show_info: false,
             favorites: vec![PathBuf::from("/home/a/Work = stuff"), PathBuf::from("/media/x"), PathBuf::from(" /odd\nname 100% ছবি ")],
+            check_updates: false,
+            last_check: 1_798_070_700,
         };
         assert_eq!(Settings::parse(&s.to_text()), s);
         let odd = Settings::parse("nonsense\nsort = sideways\n# view = list\nfavorite =\n");

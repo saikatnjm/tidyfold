@@ -11,6 +11,36 @@ WebView, no account, nothing uploaded.
 > Tidyfold is an independent open-source project. It's inspired by the *ideas* of phone file apps
 > such as Files by Google, and is not affiliated with or endorsed by Google.
 
+## Download
+
+Free, about 8 MB. These links always give you the newest version:
+
+| System | File |
+| --- | --- |
+| Windows 10/11 (64-bit) | [Tidyfold-windows-x64.exe](https://github.com/saikatnjm/tidyfold/releases/latest/download/Tidyfold-windows-x64.exe) (portable: just run it) |
+| Mac with Apple Silicon (M1 and newer) | [Tidyfold-macos-aarch64.dmg](https://github.com/saikatnjm/tidyfold/releases/latest/download/Tidyfold-macos-aarch64.dmg) |
+| Mac with Intel | [Tidyfold-macos-x64.dmg](https://github.com/saikatnjm/tidyfold/releases/latest/download/Tidyfold-macos-x64.dmg) |
+| Ubuntu, Debian, Mint, Pop!_OS | [Tidyfold-linux-x86_64.deb](https://github.com/saikatnjm/tidyfold/releases/latest/download/Tidyfold-linux-x86_64.deb) |
+| Any Linux (x86_64) | [Tidyfold-linux-x86_64.tar.gz](https://github.com/saikatnjm/tidyfold/releases/latest/download/Tidyfold-linux-x86_64.tar.gz) |
+
+Or install from a terminal, in one line (run it again to update):
+
+```bash
+curl -fsSL https://tidyfold.pages.dev/install.sh | sh
+```
+
+```powershell
+irm https://tidyfold.pages.dev/install.ps1 | iex
+```
+
+Step-by-step help for each system, including the first-run warnings on Windows and macOS (the
+app isn't code-signed yet): [tidyfold.pages.dev/install](https://tidyfold.pages.dev/install).
+
+**Updates:** when a new version is out, Tidyfold shows **Update now** at the top of the window.
+It downloads the new version, checks it against the release's SHA256SUMS, installs it, and offers
+to restart. It looks once a day by asking GitHub for the latest version number; it sends nothing
+about your files, and you can turn it off in About (F1).
+
 ## What it does today (v0.1)
 
 - **Browse your folders** in a grid or a list. Sort by name, date, size or type, show hidden
