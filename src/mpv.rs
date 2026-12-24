@@ -111,6 +111,79 @@ api! {
     render_context_update: fn(Handle) -> u64;
     render_context_render: fn(Handle, *mut Param) -> c_int;
     render_context_free: fn(Handle);
+    client_api_version: fn() -> std::ffi::c_ulong;
+    stream_cb_add_ro: fn(Handle, *const c_char, *mut c_void, OpenStream) -> c_int;
+}
+
+/// From mpv's stream_cb.h: how it reads what this app loads ahead.
+#[repr(C)]
+struct StreamInfo {
+    cookie: *mut c_void,
+    read: Option<unsafe extern "C" fn(*mut c_void, *mut c_char, u64) -> i64>,
+    seek: Option<unsafe extern "C" fn(*mut c_void, i64) -> i64>,
+    size: Option<unsafe extern "C" fn(*mut c_void) -> i64>,
+    close: Option<unsafe extern "C" fn(*mut c_void)>,
+    /// Since version 1.106 of its interface.
+    cancel: Option<unsafe extern "C" fn(*mut c_void)>,
+}
+
+type OpenStream = unsafe extern "C" fn(*mut c_void, *mut c_char, *mut StreamInfo) -> c_int;
+
+/// The reader, and what stops it. Apart, because mpv stops it from another thread while it reads.
+struct Stream {
+    reader: Mutex<crate::ahead::Reader>,
+    stop: crate::ahead::Stop,
+}
+
+unsafe extern "C" fn stream_open(_: *mut c_void, uri: *mut c_char, info: *mut StreamInfo) -> c_int {
+    const LOADING_FAILED: c_int = -13;
+    // SAFETY: mpv passes its own C string and a struct to fill in.
+    unsafe {
+        let Some(reader) = CStr::from_ptr(uri).to_str().ok().and_then(crate::ahead::open) else { return LOADING_FAILED };
+        let stop = reader.stop();
+        (*info).cookie = Box::into_raw(Box::new(Stream { reader: Mutex::new(reader), stop })).cast();
+        (*info).read = Some(stream_read);
+        (*info).seek = Some(stream_seek);
+        (*info).size = Some(stream_size);
+        (*info).close = Some(stream_close);
+        (*info).cancel = Some(stream_cancel);
+    }
+    0
+}
+
+/// # Safety
+/// `cookie` must come from `stream_open` and not be closed yet, as mpv promises.
+unsafe fn stream<'a>(cookie: *mut c_void) -> &'a Stream {
+    unsafe { &*cookie.cast::<Stream>() }
+}
+
+unsafe extern "C" fn stream_read(cookie: *mut c_void, buf: *mut c_char, len: u64) -> i64 {
+    // SAFETY: mpv owns `len` bytes at `buf`; zeroed first, so they are never read unset.
+    let (s, buf) = unsafe {
+        buf.write_bytes(0, len as usize);
+        (stream(cookie), std::slice::from_raw_parts_mut(buf.cast::<u8>(), len as usize))
+    };
+    let got = s.reader.lock().unwrap_or_else(|e| e.into_inner()).read(buf);
+    got.map_or(-1, |n| n as i64)
+}
+
+unsafe extern "C" fn stream_seek(cookie: *mut c_void, to: i64) -> i64 {
+    let s = unsafe { stream(cookie) };
+    s.reader.lock().unwrap_or_else(|e| e.into_inner()).seek(to.max(0) as u64) as i64
+}
+
+unsafe extern "C" fn stream_size(cookie: *mut c_void) -> i64 {
+    let s = unsafe { stream(cookie) };
+    s.reader.lock().unwrap_or_else(|e| e.into_inner()).size() as i64
+}
+
+unsafe extern "C" fn stream_cancel(cookie: *mut c_void) {
+    unsafe { stream(cookie) }.stop.now();
+}
+
+unsafe extern "C" fn stream_close(cookie: *mut c_void) {
+    // SAFETY: made by `Box::into_raw` in `stream_open`; mpv closes it once and last.
+    drop(unsafe { Box::from_raw(cookie.cast::<Stream>()) });
 }
 
 /// Where libmpv may be. On Windows and macOS only full paths, so a stray file in the current
@@ -208,6 +281,8 @@ pub struct Now {
     pub chapters: String,
     pub chapter: f64,
     pub sub_delay: f64,
+    /// Subtitle times are multiplied by this, before the delay.
+    pub sub_speed: f64,
     pub audio_delay: f64,
     pub sub_scale: f64,
     pub looping: bool,
@@ -237,6 +312,7 @@ const WATCHED: &[(&CStr, c_int)] = &[
     (c"chapter-list", FORMAT_STRING),
     (c"chapter", FORMAT_DOUBLE),
     (c"sub-delay", FORMAT_DOUBLE),
+    (c"sub-speed", FORMAT_DOUBLE),
     (c"audio-delay", FORMAT_DOUBLE),
     (c"sub-scale", FORMAT_DOUBLE),
     (c"loop-file", FORMAT_STRING),
@@ -256,6 +332,7 @@ impl Now {
             "dheight" => self.size.1 = v,
             "chapter" => self.chapter = v,
             "sub-delay" => self.sub_delay = v,
+            "sub-speed" => self.sub_speed = v,
             "audio-delay" => self.audio_delay = v,
             "sub-scale" => self.sub_scale = v,
             _ => {}
@@ -295,6 +372,8 @@ pub struct Player {
     /// Commands kept until mpv has a renderer: opened before that, a video would have no picture.
     early: std::cell::RefCell<Vec<Vec<CString>>>,
     pub now: Now,
+    /// This mpv can read films that Tidyfold loads ahead.
+    pub reads_ahead: bool,
 }
 
 /// The part that needs the graphics context: mpv's renderer and the texture it draws into.
@@ -377,14 +456,18 @@ impl Player {
                 (api.terminate_destroy)(handle);
                 return None;
             }
+            // Older versions have a shorter `StreamInfo`; there, films come straight from the server.
+            let reads_ahead = (api.client_api_version)() >= (1 << 16 | 106)
+                && CString::new(crate::ahead::SCHEME)
+                    .is_ok_and(|n| (api.stream_cb_add_ro)(handle, n.as_ptr(), std::ptr::null_mut(), stream_open) >= 0);
             for (name, format) in WATCHED {
                 (api.observe_property)(handle, 0, name.as_ptr(), *format);
             }
             let waker = Box::into_raw(Box::new(ctx.clone()));
             (api.set_wakeup_callback)(handle, Some(wake), waker.cast());
             let screen = Screen { api, handle, render: std::ptr::null_mut(), waker, find, wayland, target: None, failed: false };
-            let now = Now { volume: 100.0, speed: 1.0, sub_scale: 1.0, ..Default::default() };
-            Some(Player { api, handle, screen: Arc::new(Mutex::new(screen)), waker, early: Default::default(), now })
+            let now = Now { volume: 100.0, speed: 1.0, sub_scale: 1.0, sub_speed: 1.0, ..Default::default() };
+            Some(Player { api, handle, screen: Arc::new(Mutex::new(screen)), waker, early: Default::default(), now, reads_ahead })
         }
     }
 
@@ -420,6 +503,8 @@ impl Player {
             muted: self.now.muted,
             speed: self.now.speed,
             sub_scale: self.now.sub_scale,
+            sub_delay: self.now.sub_delay,
+            sub_speed: self.now.sub_speed,
             looping: self.now.looping,
             ..Default::default()
         };

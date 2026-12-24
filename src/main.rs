@@ -2,11 +2,15 @@
 //! Browse folders and categories, free up space, and never delete anything for good.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod about;
+mod ahead;
 mod alike;
 mod app;
 mod apps;
+mod archive;
 mod clean;
 mod cursor;
+mod defaults;
 mod edits;
 mod films;
 mod fonts;
@@ -16,17 +20,26 @@ mod hood;
 mod icons;
 mod index;
 mod info;
+mod junk;
 mod kinds;
+mod library;
+mod live;
+mod mcp;
 mod mpv;
 mod photos;
 mod places;
 mod player;
+mod posters;
 mod preview;
+mod ratings;
 mod raw;
 mod safe_ui;
 mod search;
 mod server;
 mod settings;
+mod shelf;
+mod spacemap;
+mod subs;
 mod system_thumbs;
 mod theme;
 mod thumbs;
@@ -36,10 +49,15 @@ mod update;
 mod vault;
 mod viewer;
 mod watch;
+mod widgets;
 
 use eframe::egui;
 
 pub const APP_NAME: &str = "Tidyfold";
+/// The program's own name, and its settings file: the other program here, Tidyfold Movies (see
+/// `movies.rs`), shares the code and has its own.
+pub const PROGRAM: &str = "tidyfold";
+pub const SETTINGS_FILE: &str = "settings.conf";
 
 const SIGNATURE: &str = r#"
   ___      _ _         _
@@ -71,11 +89,17 @@ fn main() -> eframe::Result {
         println!("tidyfold {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
+    // Its output belongs to the AI app: nothing but answers may be printed.
+    if std::env::args().nth(1).is_some_and(|a| a == "--mcp") {
+        mcp::serve();
+        return Ok(());
+    }
     println!("{SIGNATURE}");
     cursor::follow_desktop();
+    let size = settings::Settings::load().window.map_or([1180.0, 760.0], |(w, h)| [w as f32, h as f32]);
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1180.0, 760.0])
+            .with_inner_size(size)
             .with_min_inner_size([720.0, 460.0])
             .with_title(APP_NAME)
             .with_app_id("tidyfold")

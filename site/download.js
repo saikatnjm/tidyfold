@@ -1,7 +1,9 @@
 /* Picks the right download for this computer, and adds Copy buttons to command blocks.
    Without JavaScript the buttons still lead to /install#download. */
 (function () {
-  var base = "https://github.com/saikatnjm/tidyfold/releases/latest/download/";
+  // The Movies page (<html data-app="Tidyfold-Movies">) has files of its own, named alike.
+  var app = document.documentElement.dataset.app || "Tidyfold";
+  var base = "https://github.com/saikatnjm/tidyfold/releases/latest/download/" + app;
   var ua = navigator.userAgent || "";
   var platform = (navigator.userAgentData && navigator.userAgentData.platform) || "";
   var all = platform + " " + ua;
@@ -13,9 +15,9 @@
   else if (/linux/i.test(all) && !/aarch64|armv|arm64/i.test(ua)) os = "linux";
 
   var pick = {
-    win: ["Download for Windows", "Tidyfold-windows-x64.exe"],
-    mac: ["Download for Mac", "Tidyfold-macos-aarch64.dmg", "Apple Silicon. ", "Intel Mac?", "Tidyfold-macos-x64.dmg"],
-    linux: ["Download for Linux (.deb)", "Tidyfold-linux-x86_64.deb", "", "Other Linux: .tar.gz", "Tidyfold-linux-x86_64.tar.gz"]
+    win: ["Download for Windows", "-windows-x64.exe"],
+    mac: ["Download for Mac", "-macos-aarch64.dmg", "Apple Silicon. ", "Intel Mac?", "-macos-x64.dmg"],
+    linux: ["Download for Linux (.deb)", "-linux-x86_64.deb", "", "Other Linux: .tar.gz", "-linux-x86_64.tar.gz"]
   }[os];
 
   if (pick) {

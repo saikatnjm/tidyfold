@@ -10,8 +10,20 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const REPO: &str = "https://github.com/saikatnjm/tidyfold";
-const SITE: &str = "https://tidyfold.pages.dev";
+pub const SITE: &str = "https://tidyfold.pages.dev";
 pub const INSTALL_PAGE: &str = "https://tidyfold.pages.dev/install";
+/// Older versions, for whoever wants to go back to one.
+pub const ALL_VERSIONS: &str = "https://github.com/saikatnjm/tidyfold/releases";
+
+/// This is Tidyfold Movies: the same release, other files.
+fn movies() -> bool {
+    crate::PROGRAM == "tidyfold-movies"
+}
+
+/// Debian's list of what our package put on the disk: there only when it came as a .deb.
+fn deb_list() -> PathBuf {
+    PathBuf::from(format!("/var/lib/dpkg/info/{}.list", crate::PROGRAM))
+}
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Update {
@@ -68,12 +80,12 @@ pub fn latest() -> Option<String> {
 /// The .deb this copy came from: download the new one, check it against SHA256SUMS, install it
 /// through pkexec (the system's own password prompt).
 fn deb(url: &str, exe: &Path) -> Option<Command> {
-    let ours = exe.starts_with("/usr") && Path::new("/var/lib/dpkg/info/tidyfold.list").exists();
+    let ours = exe.starts_with("/usr") && deb_list().exists();
     let pkexec = ["/usr/bin/pkexec", "/bin/pkexec"].into_iter().find(|p| Path::new(p).exists())?;
     if !cfg!(all(target_os = "linux", target_arch = "x86_64")) || !ours {
         return None;
     }
-    let f = "Tidyfold-linux-x86_64.deb";
+    let f = if movies() { "Tidyfold-Movies-linux-x86_64.deb" } else { "Tidyfold-linux-x86_64.deb" };
     let script = format!(
         "set -e; d=$(mktemp -d); trap 'rm -rf \"$d\"' EXIT; cd \"$d\"; \
          get() {{ curl -fsSL -o \"$1\" \"$2\" || wget -qO \"$1\" \"$2\"; }}; \
@@ -94,7 +106,7 @@ fn installer(version: &str) -> Option<(Command, PathBuf)> {
         return Some((c, exe));
     }
     if cfg!(windows) {
-        let dir = PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join(r"Programs\Tidyfold");
+        let dir = PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("Programs").join(crate::APP_NAME);
         let mut c = Command::new("powershell");
         c.args([
             "-NoProfile",
@@ -102,12 +114,14 @@ fn installer(version: &str) -> Option<(Command, PathBuf)> {
             "-ExecutionPolicy",
             "Bypass",
             "-Command",
-            &format!("$env:TIDYFOLD_URL='{url}'; irm {SITE}/install.ps1 | iex"),
+            &format!("$env:TIDYFOLD_URL='{url}'; $env:TIDYFOLD_APP='{}'; irm {SITE}/install.ps1 | iex", crate::PROGRAM),
         ]);
-        return Some((c, dir.join("Tidyfold.exe")));
+        return Some((c, dir.join(format!("{}.exe", crate::APP_NAME))));
     }
     let mut c = Command::new("sh");
-    c.args(["-c", &format!("(curl -fsSL {SITE}/install.sh || wget -qO- {SITE}/install.sh) | sh")]).env("TIDYFOLD_URL", &url);
+    c.args(["-c", &format!("(curl -fsSL {SITE}/install.sh || wget -qO- {SITE}/install.sh) | sh")])
+        .env("TIDYFOLD_URL", &url)
+        .env("TIDYFOLD_APP", crate::PROGRAM);
     let home = PathBuf::from(std::env::var_os("HOME")?);
     if cfg!(target_os = "macos") {
         // the script installs to /Applications when it can write there, else ~/Applications
@@ -118,16 +132,16 @@ fn installer(version: &str) -> Option<(Command, PathBuf)> {
         } else {
             home.join("Applications")
         };
-        return Some((c, apps.join("Tidyfold.app/Contents/MacOS/tidyfold")));
+        return Some((c, apps.join(format!("{}.app/Contents/MacOS/{}", crate::APP_NAME, crate::PROGRAM))));
     }
     // Linux: a copy named tidyfold outside /usr is replaced where it is; any other copy gets the
     // one-line install in ~/.local/bin
     let dir = match exe.parent() {
-        Some(d) if exe.file_name()? == "tidyfold" && !exe.starts_with("/usr") => d.to_path_buf(),
+        Some(d) if exe.file_name()? == crate::PROGRAM && !exe.starts_with("/usr") => d.to_path_buf(),
         _ => home.join(".local/bin"),
     };
     c.env("TIDYFOLD_DIR", &dir);
-    Some((c, dir.join("tidyfold")))
+    Some((c, dir.join(crate::PROGRAM)))
 }
 
 /// Installs `version` (blocking: run it on a thread). Ok(the new program) or Err(what to say).
@@ -149,11 +163,14 @@ pub fn install(version: &str) -> Result<PathBuf, String> {
 
 /// The install page's update steps for this system.
 pub fn steps_page() -> String {
+    if movies() {
+        return format!("{SITE}/movies#install");
+    }
     let anchor = if cfg!(windows) {
         "update-windows"
     } else if cfg!(target_os = "macos") {
         "update-macos"
-    } else if Path::new("/var/lib/dpkg/info/tidyfold.list").exists() {
+    } else if deb_list().exists() {
         "update-debian"
     } else {
         "update-linux"

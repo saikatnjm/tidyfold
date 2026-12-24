@@ -462,3 +462,6 @@ details > .cmdw pre.cmd { color: var(--text); }
   .facts li + li::before { content: none; }
   .facts li:nth-child(3) { display: none; }
 }
+
+.how{max-width:44em;margin:28px auto 0;color:var(--muted);font-size:15px}
+.center + .cards{margin-top:56px}

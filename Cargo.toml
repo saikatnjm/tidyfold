@@ -3,11 +3,27 @@ name = "tidyfold"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
+# `cargo run` starts the file manager.
+default-run = "tidyfold"
+autobins = false
+
+[[bin]]
+name = "tidyfold"
+path = "src/main.rs"
+
+# Only the Movies screen, as an app of its own. The same source files, so what is fixed in one is
+# fixed in both; their tests run with the first.
+[[bin]]
+name = "tidyfold-movies"
+path = "src/movies.rs"
+test = false
 
 [dependencies]
 eframe = { version = "0.38.1", default-features = false, features = ["glow", "x11", "wayland", "default_fonts", "clipboard"] }
 # Picture previews: pure Rust, only the formats people's folders actually hold.
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp", "ico"] }
+# Zip and tar.gz: the PNG decoder already brings this in.
+flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
 # Already built into egui (it reads fonts with it): used to check a system font really has a
 # letter before borrowing it.
 skrifa = { version = "0.49", default-features = false, features = ["std"] }

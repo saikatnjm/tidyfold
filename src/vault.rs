@@ -88,16 +88,7 @@ pub struct Added {
 
 /// Where the Safe folder lives. The dot keeps it out of search, categories and Clean everywhere.
 pub fn dir() -> PathBuf {
-    let home = crate::places::home();
-    let base = if cfg!(target_os = "macos") {
-        home.join("Library/Application Support/Tidyfold")
-    } else if cfg!(windows) {
-        std::env::var_os("LOCALAPPDATA").map_or_else(|| home.join("AppData/Local"), PathBuf::from).join("Tidyfold")
-    } else {
-        let data = std::env::var_os("XDG_DATA_HOME").filter(|v| !v.is_empty());
-        data.map_or_else(|| home.join(".local/share"), PathBuf::from).join("tidyfold")
-    };
-    base.join(".safe")
+    crate::places::data().join(".safe")
 }
 
 pub fn exists(dir: &Path) -> bool {

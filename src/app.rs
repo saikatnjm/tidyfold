@@ -11,6 +11,8 @@ use crate::theme::{self, Pal};
 use crate::thumbs::Thumbs;
 use crate::time;
 use crate::trash::{self, Trashed};
+pub use crate::widgets::{appear, buttons, file_name, modal, open_failure, open_path, segmented, WINDOW};
+use crate::widgets::{card, row, theme_tile, toggle};
 use eframe::egui::{
     self, pos2, vec2, Align, Align2, Button, Color32, CornerRadius, FontId, Frame, Key, Layout, Margin, Rect, RichText, Sense, Stroke,
     TextEdit,
@@ -97,11 +99,91 @@ const RECENT_DAYS: i64 = 14;
 
 /// A copy or move running in the background.
 struct PasteJob {
-    rx: Receiver<(Vec<Pair>, Vec<String>)>,
+    rx: Receiver<Moved>,
     progress: Arc<fsops::Progress>,
     /// Bytes to copy in all (0 until counted).
     total: Arc<AtomicU64>,
+    work: Work,
+}
+
+/// What a background job is doing.
+#[derive(Clone, Copy, PartialEq)]
+enum Work {
+    Copy,
+    Move,
+    Zip,
+    Unzip,
+}
+
+impl Work {
+    /// "Copying", "Pasted", and "paste it" for when it couldn't.
+    fn words(self) -> (&'static str, &'static str, &'static str) {
+        match self {
+            Work::Copy => ("Copying", "Pasted", "paste it"),
+            Work::Move => ("Moving", "Moved", "move it"),
+            Work::Zip => ("Compressing", "Compressed", "compress it"),
+            Work::Unzip => ("Unpacking", "Unpacked", "unpack it"),
+        }
+    }
+}
+
+/// How a background job went.
+#[derive(Default)]
+struct Moved {
+    done: Vec<Pair>,
+    errors: Vec<String>,
+    /// What was replaced, now in the Trash.
+    old: Vec<Trashed>,
+}
+
+/// What to do when a name is taken where files are going.
+#[derive(Clone, Copy, PartialEq)]
+enum Clash {
+    KeepBoth,
+    Replace,
+    Skip,
+}
+
+/// A copy or move waiting for that choice.
+struct Waiting {
+    paths: Vec<PathBuf>,
+    dir: PathBuf,
     cut: bool,
+    names: Vec<String>,
+}
+
+/// A tab that isn't on screen.
+struct Tab {
+    view: View,
+    back: Vec<View>,
+    forward: Vec<View>,
+    search: String,
+    search_all: bool,
+}
+
+/// The command box (Ctrl+K).
+struct Palette {
+    text: String,
+    at: usize,
+    fresh: bool,
+}
+
+/// Things the command box and shortcuts do to the window itself.
+#[derive(Clone, Copy, PartialEq)]
+enum Cmd {
+    NewTab,
+    CloseTab,
+    NewWindow,
+    Grid,
+    List,
+    Hidden,
+    Details,
+    Sidebar,
+    Refresh,
+    Search,
+    Settings(u8),
+    About,
+    Activity,
 }
 
 /// A drive's (total, free) bytes.
@@ -128,6 +210,12 @@ enum Undo {
     Copied(Vec<PathBuf>),
     /// A new folder; taken back only while it's still empty.
     Created(PathBuf),
+    /// Copied or moved over things that went to the Trash.
+    Replaced {
+        pairs: Vec<Pair>,
+        cut: bool,
+        old: Vec<Trashed>,
+    },
 }
 
 /// Each path sent to the Trash, and how it went.
@@ -142,6 +230,8 @@ pub enum View {
     Apps,
     /// Private files, encrypted (see `vault`).
     Safe,
+    /// What's taking up space (see `spacemap`).
+    Map,
     /// Videos here and on servers, with the optional player (see `watch`).
     Watch,
     /// Photos by month, with the optional viewer (see `photos`).
@@ -173,6 +263,12 @@ enum Action {
     RenameMany,
     /// Encrypt these and move them into the Safe folder.
     ToSafe(Vec<PathBuf>),
+    /// Pack the picked items into a zip.
+    Compress,
+    Extract(PathBuf),
+    /// Open a folder in a new tab.
+    Tab(PathBuf),
+    Do(Cmd),
 }
 
 /// The "Rename N items" dialog.
@@ -269,6 +365,7 @@ pub struct App {
     /// The Settings window is open.
     settings_open: bool,
     settings_tab: u8,
+    defaults: crate::defaults::Defaults,
     /// The "Under the hood" window is open.
     hood_open: bool,
     probe: crate::hood::Probe,
@@ -315,6 +412,23 @@ pub struct App {
     dialog_error: Option<String>,
     index: Option<Index>,
     index_rx: Option<Receiver<Index>>,
+    /// The index saved last time, for search until the new walk is done.
+    saved_rx: Option<Receiver<Index>>,
+    /// `index` is that saved one: fine to search, too old for Clean.
+    index_old: bool,
+    /// Tells which folders changed, where the system can (see `live`).
+    live: Option<crate::live::Live>,
+    /// The indexed folders' names, for search.
+    dir_names: crate::search::Names,
+    map: Option<crate::spacemap::SpaceMap>,
+    /// Every open tab; the one at `tab` is on screen, and its place here is out of date.
+    tabs: Vec<Tab>,
+    tab: usize,
+    waiting: Option<Waiting>,
+    palette: Option<Palette>,
+    /// What AI apps changed, while that window is open.
+    activity: Option<Vec<crate::mcp::Done>>,
+    window: Option<(u32, u32)>,
     /// Every indexed file name, lowercased once, for instant Everywhere search.
     names: crate::search::Names,
     index_seen: Arc<AtomicU64>,
@@ -359,6 +473,7 @@ impl App {
             Some("clean") => View::Clean,
             Some("apps") => View::Apps,
             Some("trash") => View::Trash,
+            Some("map") => View::Map,
             Some("safe") => View::Safe,
             Some("watch") => View::Watch,
             Some("photos") => View::Photos,
@@ -421,6 +536,7 @@ impl App {
             about: std::env::var_os("TIDYFOLD_ABOUT").is_some(),
             visit: 0,
             settings_open: std::env::var_os("TIDYFOLD_SETTINGS").is_some(),
+            defaults: Default::default(),
             settings_tab: std::env::var("TIDYFOLD_SETTINGS").ok().and_then(|t| t.parse().ok()).unwrap_or(0),
             hood_open: std::env::var_os("TIDYFOLD_HOOD").is_some(),
             probe: crate::hood::Probe::default(),
@@ -452,6 +568,18 @@ impl App {
             dialog_error: None,
             index: None,
             index_rx: None,
+            saved_rx: None,
+            index_old: false,
+            live: crate::live::Live::start(&cc.egui_ctx),
+            dir_names: Default::default(),
+            map: None,
+            tabs: vec![Tab { view: start.clone(), back: Vec::new(), forward: Vec::new(), search: String::new(), search_all: false }],
+            tab: 0,
+            waiting: None,
+            // TIDYFOLD_PALETTE, TIDYFOLD_ACTIVITY: for screenshots.
+            palette: std::env::var("TIDYFOLD_PALETTE").ok().map(|text| Palette { text, at: 0, fresh: true }),
+            activity: std::env::var_os("TIDYFOLD_ACTIVITY").map(|_| crate::mcp::history()),
+            window: saved.window,
             names: Default::default(),
             index_seen: Arc::new(AtomicU64::new(0)),
             index_stop: Arc::new(AtomicBool::new(false)),
@@ -463,9 +591,9 @@ impl App {
             was_focused: true,
             mpv_missing: false,
             trash_next: Vec::new(),
-            photos: crate::photos::Photos::new(crate::vault::dir().with_file_name("photo-dates")),
-            watch: crate::watch::Watch::new(crate::vault::dir().with_file_name("watch")),
-            cinema: crate::player::Cinema::new(cc, Some(crate::vault::dir().with_file_name("watched.txt"))),
+            photos: crate::photos::Photos::new(crate::places::data().join("photo-dates")),
+            watch: crate::watch::Watch::new(crate::places::data().join("watch")),
+            cinema: crate::player::Cinema::new(cc, Some(crate::places::data().join("watched.txt"))),
             shot: std::env::var_os("TIDYFOLD_SHOT").map(PathBuf::from),
             frame: 0,
             favorites: saved.favorites.clone(),
@@ -483,6 +611,7 @@ impl App {
             (app.show_side, app.side_width) = (side > 0, side);
         }
         app.apply_prefs(&cc.egui_ctx);
+        app.load_index(&cc.egui_ctx);
         app.start_index(&cc.egui_ctx);
         app.start_apps(&cc.egui_ctx);
         if crate::trash::LISTABLE {
@@ -493,14 +622,21 @@ impl App {
         if app.shot.is_none() && app.check_updates && crate::time::now() - app.last_check > 86_400 {
             app.check_for_update(&cc.egui_ctx, false);
         }
+        if start == View::Map {
+            app.start_map(&cc.egui_ctx, places::home());
+        }
         app.load(start);
+        // More tabs, for screenshots: folders separated like a PATH.
+        for dir in std::env::var_os("TIDYFOLD_TABS").iter().flat_map(std::env::split_paths) {
+            app.new_tab(View::Folder(dir));
+        }
         if let Some(f) = std::env::var_os("TIDYFOLD_PLAY") {
             app.watch(&cc.egui_ctx, Path::new(&f));
         }
         // Screenshots of search: an Everywhere query to show once the index is in.
         if let Ok(q) = std::env::var("TIDYFOLD_SEARCH") {
             app.search = q;
-            app.search_all = true;
+            app.search_all = app.view != View::Watch;
         }
         app
     }
@@ -527,6 +663,7 @@ impl App {
                 View::Folder(f) => Some(f.clone()),
                 _ => self.saved.last_folder.clone(),
             },
+            window: self.saved.window,
             prefs: self.prefs.clone(),
         };
         // The picture may be taken already: still never save what the environment chose.
@@ -665,10 +802,78 @@ impl App {
         let roots = index::default_roots();
         std::thread::spawn(move || {
             let idx = index::build(&roots, &seen, &stop);
+            // A walk cut short by closing the window isn't worth keeping. Failing to save only
+            // makes the next start's first search wait.
+            if !stop.load(Ordering::Relaxed) {
+                let _ = idx.save(&index_file());
+            }
             let _ = tx.send(idx);
             ctx.request_repaint();
         });
         self.index_rx = Some(rx);
+    }
+
+    /// Reads the index saved last time, so search works while the walk runs.
+    fn load_index(&mut self, ctx: &egui::Context) {
+        let (tx, rx) = channel();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            if let Some(idx) = Index::load(&index_file(), &index::default_roots()) {
+                let _ = tx.send(idx);
+                ctx.request_repaint();
+            }
+        });
+        self.saved_rx = Some(rx);
+    }
+
+    /// Search points into the index by position, so its names must follow every change.
+    fn rebuild_names(&mut self) {
+        if let Some(idx) = &self.index {
+            self.names = crate::search::Names::build(&idx.files);
+            self.dir_names = crate::search::Names::build(&idx.dirs);
+        }
+    }
+
+    /// Takes in what changed on disk since the last frame.
+    fn poll_live(&mut self) {
+        let Some(live) = &mut self.live else { return };
+        live.open(match &self.view {
+            View::Folder(p) => Some(p),
+            _ => None,
+        });
+        let patches = live.take();
+        if patches.is_empty() {
+            return;
+        }
+        let mut here = false;
+        let mut indexed = false;
+        for patch in patches {
+            here |= matches!(&self.view, View::Folder(p) if patch.touched.contains(p));
+            self.index_stale |= patch.lost;
+            if patch.reread.is_empty() && patch.gone.is_empty() {
+                continue;
+            }
+            indexed = true;
+            // A walk under way may have passed that folder already: go again after it.
+            self.index_stale |= self.index_rx.is_some();
+            if let Some(idx) = &mut self.index {
+                idx.apply(patch);
+            }
+        }
+        if indexed {
+            self.rebuild_names();
+            self.recount();
+            if let Some(c) = self.clean.as_mut().filter(|_| self.view != View::Clean) {
+                c.stale = true;
+            }
+        }
+        if here || indexed && (self.search_all || matches!(self.view, View::Category(_))) {
+            self.reload();
+        }
+    }
+
+    fn start_map(&mut self, ctx: &egui::Context, root: PathBuf) {
+        self.map = Some(crate::spacemap::SpaceMap::start(root, ctx));
     }
 
     /// Asks GitHub for the latest version, off the window's thread.
@@ -804,8 +1009,13 @@ impl App {
         self.poll_update(ctx);
         if let Some(idx) = self.index_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
             self.index_rx = None;
-            self.names = crate::search::Names::build(&idx.files);
+            self.saved_rx = None;
+            self.index_old = false;
+            if let Some(live) = &self.live {
+                live.index(idx.dirs.iter().map(|d| d.path.clone()).collect());
+            }
             self.index = Some(idx);
+            self.rebuild_names();
             self.recount();
             crate::hood::give_back_memory();
             if !matches!(self.view, View::Folder(_)) || self.search_all {
@@ -815,6 +1025,19 @@ impl App {
                 self.start_clean(ctx);
             }
         }
+        if let Some(idx) = self.saved_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            self.saved_rx = None;
+            if self.index.is_none() {
+                self.index = Some(idx);
+                self.index_old = true;
+                self.rebuild_names();
+                self.recount();
+                if !matches!(self.view, View::Folder(_)) || self.search_all {
+                    self.reload();
+                }
+            }
+        }
+        self.poll_live();
         if self.index_rx.is_some() {
             // Show the count climbing while the walk runs (it ends on its own).
             ctx.request_repaint_after(std::time::Duration::from_millis(200));
@@ -847,9 +1070,9 @@ impl App {
             self.apps_rx = None;
             self.apps = Some(list);
         }
-        if let Some((done, errors)) = self.paste_job.as_ref().and_then(|j| j.rx.try_recv().ok()) {
+        if let Some(went) = self.paste_job.as_ref().and_then(|j| j.rx.try_recv().ok()) {
             let job = self.paste_job.take().expect("just polled");
-            self.finish_paste(ctx, job, done, errors);
+            self.finish_paste(ctx, job, went);
         }
         if self.paste_job.is_some() {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
@@ -912,7 +1135,8 @@ impl App {
 
     /// Files were renamed, moved or copied: the index and Clean's lists need a fresh look.
     fn mark_changed(&mut self) {
-        self.index_stale = true;
+        // Where the system reports changes, the index follows by itself (see `poll_live`).
+        self.index_stale |= self.live.is_none();
         // Folder sizes may have changed too: count again (the current count is stopped).
         self.dir_sizes_stop.store(true, Ordering::Relaxed);
         self.dir_sizes_rx = None;
@@ -925,7 +1149,7 @@ impl App {
     /// Builds Clean's lists from the index. A rebuild stops the old duplicate search and keeps
     /// what the person had open and ticked (for files that still exist).
     fn start_clean(&mut self, ctx: &egui::Context) {
-        let Some(idx) = &self.index else { return };
+        let Some(idx) = self.index.as_ref().filter(|_| !self.index_old) else { return };
         let mut fresh = Clean::start(idx, &self.downloads, crate::clean::Limits::from(&self.prefs), ctx);
         if let Some(old) = self.clean.take() {
             old.stop();
@@ -951,6 +1175,9 @@ impl App {
     fn go_back(&mut self) {
         // Inside the Safe folder, Back first climbs out of its folders.
         if self.in_safe() && self.safe.up() {
+            return;
+        }
+        if self.view == View::Map && self.map.as_mut().is_some_and(|m| m.up()) {
             return;
         }
         if let Some(v) = self.back.pop() {
@@ -1020,7 +1247,7 @@ impl App {
                 Some(idx) => idx.files.iter().filter(|f| c.holds(f, &self.downloads, time::now())).map(rec_entry).collect(),
                 None => Vec::new(),
             },
-            View::Clean | View::Apps | View::Trash | View::Safe | View::Watch | View::Photos => Vec::new(),
+            View::Clean | View::Apps | View::Trash | View::Safe | View::Watch | View::Photos | View::Map => Vec::new(),
         };
         self.selected.retain(|p| p.exists());
         for e in self.items.iter_mut().filter(|e| e.is_dir) {
@@ -1046,14 +1273,21 @@ impl App {
             let limit = if self.search_sorted { usize::MAX } else { SHOWN };
             match &self.index {
                 Some(idx) => {
-                    self.names.find_in(&q, &idx.files, now, limit).into_iter().filter_map(|i| idx.files.get(i)).map(rec_entry).collect()
+                    // A few folders first: there are far fewer of them, and they're easily missed.
+                    let folders = self.dir_names.find_in(&q, &idx.dirs, now, if self.search_sorted { usize::MAX } else { 50 });
+                    let folders = folders.into_iter().filter_map(|i| idx.dirs.get(i));
+                    let files = self.names.find_in(&q, &idx.files, now, limit).into_iter().filter_map(|i| idx.files.get(i));
+                    folders.chain(files).map(rec_entry).collect()
                 }
                 None => Vec::new(),
             }
         } else {
             self.items
                 .iter()
-                .filter(|e| (self.show_hidden || !e.hidden) && (q.is_empty() || q.matches(&e.name, e.size, e.modified, e.kind, now)))
+                .filter(|e| {
+                    (self.show_hidden || !e.hidden)
+                        && (q.is_empty() || q.matches(&e.name, e.size, e.modified, e.kind, now) && q.in_folder(&e.path))
+                })
                 .cloned()
                 .collect()
         };
@@ -1154,6 +1388,9 @@ impl App {
                 }
             }
             Action::Go(v) => {
+                if v == View::Map && self.map.is_none() {
+                    self.start_map(ctx, places::home());
+                }
                 if v == View::Clean && self.clean.is_none() {
                     self.start_clean(ctx);
                 }
@@ -1218,6 +1455,25 @@ impl App {
                 self.move_to_safe(ctx, paths.into_iter().filter(|p| std::fs::symlink_metadata(p).is_ok()).collect());
             }
             Action::Paste => self.paste(ctx),
+            Action::Compress => {
+                let paths = self.picked();
+                if let Some(dir) = paths.first().and_then(|p| p.parent()).map(Path::to_path_buf) {
+                    self.start_job(ctx, Work::Zip, move |total, pr| match crate::archive::compress(&paths, &dir, total, pr) {
+                        Ok(to) => Moved { done: vec![(paths[0].clone(), to)], ..Default::default() },
+                        Err(e) => Moved { errors: vec![e], ..Default::default() },
+                    });
+                }
+            }
+            Action::Extract(path) => {
+                if let Some(dir) = path.parent().map(Path::to_path_buf) {
+                    self.start_job(ctx, Work::Unzip, move |total, pr| match crate::archive::extract(&path, &dir, total, pr) {
+                        Ok(to) => Moved { done: vec![(path.clone(), to)], ..Default::default() },
+                        Err(e) => Moved { errors: vec![e], ..Default::default() },
+                    });
+                }
+            }
+            Action::Tab(dir) => self.new_tab(View::Folder(dir)),
+            Action::Do(cmd) => self.command(ctx, cmd),
             Action::ToSafe(paths) => self.move_to_safe(ctx, paths),
             Action::Trash if self.in_safe() => self.safe.ask_delete(),
             Action::SelectAll if self.in_safe() => self.safe.select_all(&self.search),
@@ -1291,62 +1547,108 @@ impl App {
         self.start_transfer(ctx, paths, dir, cut);
     }
 
-    /// Copies or moves `paths` into `dir` in the background (paste and drag and drop).
+    /// Copies or moves `paths` into `dir` (paste and drag and drop), asking first when a name is taken.
     fn start_transfer(&mut self, ctx: &egui::Context, paths: Vec<PathBuf>, dir: PathBuf, cut: bool) {
         if self.paste_job.is_some() {
             self.say("Wait for the current copy to finish".into(), false, ctx);
             return;
         }
-        // Copies run in the background so big folders never freeze the window.
-        let progress = Arc::new(fsops::Progress::default());
-        let total = Arc::new(AtomicU64::new(0));
-        let (tx, rx) = channel();
-        let (pr, tot, ctx2) = (progress.clone(), total.clone(), ctx.clone());
-        std::thread::spawn(move || {
-            tot.store(paths.iter().map(|p| fsops::tree_size(p).0).sum(), Ordering::Relaxed);
-            let (mut done, mut errors) = (Vec::new(), Vec::new());
+        let names = fsops::clashes(&paths, &dir);
+        if names.is_empty() {
+            self.transfer(ctx, paths, dir, cut, Clash::KeepBoth);
+        } else {
+            self.waiting = Some(Waiting { paths, dir, cut, names });
+        }
+    }
+
+    fn transfer(&mut self, ctx: &egui::Context, mut paths: Vec<PathBuf>, dir: PathBuf, cut: bool, how: Clash) {
+        if how == Clash::Skip {
+            paths.retain(|p| fsops::clashes(std::slice::from_ref(p), &dir).is_empty());
+            if paths.is_empty() {
+                self.say("Nothing to do: they were all there already".into(), false, ctx);
+                return;
+            }
+        }
+        self.start_job(ctx, if cut { Work::Move } else { Work::Copy }, move |total, pr| {
+            total.store(paths.iter().map(|p| fsops::tree_size(p).0).sum(), Ordering::Relaxed);
+            let mut out = Moved::default();
             for p in &paths {
-                let r = if cut { fsops::move_into(p, &dir, &pr) } else { fsops::copy_into(p, &dir, &pr) };
+                let r = match how {
+                    Clash::Replace => fsops::replace_into(p, &dir, cut, pr),
+                    _ if cut => fsops::move_into(p, &dir, pr).map(|to| (to, None)),
+                    _ => fsops::copy_into(p, &dir, pr).map(|to| (to, None)),
+                };
                 match r {
-                    Ok(to) => done.push((p.clone(), to)),
-                    Err(e) => errors.push(e),
+                    Ok((to, old)) => {
+                        out.done.push((p.clone(), to));
+                        out.old.extend(old);
+                    }
+                    Err(e) => out.errors.push(e),
                 }
                 if pr.stop.load(Ordering::Relaxed) {
                     break;
                 }
             }
-            let _ = tx.send((done, errors));
-            ctx2.request_repaint();
+            out
         });
-        self.paste_job = Some(PasteJob { rx, progress, total, cut });
     }
 
-    fn finish_paste(&mut self, ctx: &egui::Context, job: PasteJob, pairs: Vec<(PathBuf, PathBuf)>, errors: Vec<String>) {
+    /// Runs file work in the background, so big folders never freeze the window; its progress
+    /// and a Stop button show in the status bar.
+    fn start_job(&mut self, ctx: &egui::Context, work: Work, run: impl FnOnce(&AtomicU64, &fsops::Progress) -> Moved + Send + 'static) {
+        if self.paste_job.is_some() {
+            self.say("Wait for the current copy to finish".into(), false, ctx);
+            return;
+        }
+        let progress = Arc::new(fsops::Progress::default());
+        let total = Arc::new(AtomicU64::new(0));
+        let (tx, rx) = channel();
+        let (pr, tot, ctx2) = (progress.clone(), total.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            let _ = tx.send(run(&tot, &pr));
+            ctx2.request_repaint();
+        });
+        self.paste_job = Some(PasteJob { rx, progress, total, work });
+        ctx.request_repaint();
+    }
+
+    fn finish_paste(&mut self, ctx: &egui::Context, job: PasteJob, went: Moved) {
+        let Moved { done: pairs, errors, old } = went;
+        let cut = job.work == Work::Move;
         self.mark_changed();
         self.check_space(ctx);
         self.reload();
         // A move onto its own folder "lands" where it was: nothing to undo for those.
         let pairs: Vec<(PathBuf, PathBuf)> = pairs.into_iter().filter(|(a, b)| a != b).collect();
         let done: Vec<PathBuf> = pairs.iter().map(|(_, to)| to.clone()).collect();
-        if !pairs.is_empty() {
-            self.undo.push(if job.cut { Undo::Moved(pairs) } else { Undo::Copied(done.clone()) });
+        if !old.is_empty() {
+            self.relist_trash = true;
+            self.undo.push(Undo::Replaced { pairs, cut, old });
+        } else if !pairs.is_empty() {
+            self.undo.push(if cut { Undo::Moved(pairs) } else { Undo::Copied(done.clone()) });
         }
         // Select what landed here (not what went into a subfolder, or while you were elsewhere).
         self.selected = done.iter().filter(|d| self.shown.iter().any(|e| &e.path == *d)).cloned().collect();
         // A cut that didn't finish (stopped, disk full) stays on the clipboard to try again.
-        if let (true, Some((paths, true))) = (job.cut, &self.clipboard) {
+        if let (true, Some((paths, true))) = (cut, &self.clipboard) {
             let left: Vec<PathBuf> = paths.iter().filter(|p| p.exists()).cloned().collect();
             self.clipboard = if left.is_empty() { None } else { Some((left, true)) };
         }
-        let verb = if job.cut { "Moved" } else { "Pasted" };
+        let (_, verb, fail) = job.work.words();
+        // Links aren't kept in archives: say so rather than leave a silent hole.
+        let left_out = match job.progress.skipped.load(Ordering::Relaxed) {
+            n if n > 0 && matches!(job.work, Work::Zip | Work::Unzip) => format!("; {} left out", count(n as usize, "special item")),
+            _ => String::new(),
+        };
         let text = if job.progress.stop.load(Ordering::Relaxed) {
             format!("Stopped. {verb} {} before that", count(done.len(), "item"))
         } else {
             match errors.first() {
-                None => format!("{verb} {}", count(done.len(), "item")),
-                Some(e) if done.is_empty() && errors.len() == 1 => {
-                    format!("Couldn't {}: {e}", if job.cut { "move it" } else { "paste it" })
+                None if matches!(job.work, Work::Zip | Work::Unzip) => {
+                    format!("{verb} to “{}”{left_out}", done.first().map(|d| file_name(d)).unwrap_or_default())
                 }
+                None => format!("{verb} {}", count(done.len(), "item")),
+                Some(e) if done.is_empty() && errors.len() == 1 => format!("Couldn't {fail}: {e}"),
                 Some(e) => format!("{verb} {}; {} failed: {e}", count(done.len(), "item"), errors.len()),
             }
         };
@@ -1423,6 +1725,10 @@ impl App {
                 Ok(t) => {
                     if let Some(idx) = &mut self.index {
                         idx.files.retain(|f| !f.path.starts_with(&p));
+                        idx.dirs.retain(|d| !d.path.starts_with(&p));
+                    }
+                    if let Some(m) = &mut self.map {
+                        m.forget(&p);
                     }
                     moved.push(t);
                 }
@@ -1433,10 +1739,7 @@ impl App {
             let gone: Vec<&Path> = moved.iter().map(|t| t.from.as_path()).collect();
             c.forget(&gone);
         }
-        // Search points into the index by position, so it must follow the index.
-        if let Some(idx) = &self.index {
-            self.names = crate::search::Names::build(&idx.files);
-        }
+        self.rebuild_names();
         self.recount();
         self.reload();
         let n = moved.len();
@@ -1517,6 +1820,36 @@ impl App {
                     self.undo.push(Undo::Moved(left));
                 }
             }
+            Undo::Replaced { pairs, cut, old } => {
+                // The new ones make room first, then the old ones come back.
+                for (from, to) in pairs.into_iter().rev() {
+                    let r = if !cut {
+                        trash::trash(&to).map(|_| ())
+                    } else if std::fs::symlink_metadata(&from).is_ok() {
+                        Err(format!("something named “{}” is back in its old place", file_name(&from)))
+                    } else {
+                        std::fs::rename(&to, &from).map_err(|e| format!("“{}”: {e}", file_name(&to)))
+                    };
+                    match r {
+                        Ok(()) if cut => back.push(from),
+                        Ok(()) => {}
+                        Err(e) => errors.push(e),
+                    }
+                }
+                let mut left = Vec::new();
+                for t in old {
+                    match t.restore() {
+                        Ok(()) => back.push(t.from.clone()),
+                        Err(e) => {
+                            errors.push(e);
+                            left.push(t);
+                        }
+                    }
+                }
+                if !left.is_empty() {
+                    self.undo.push(Undo::Trash(left));
+                }
+            }
             Undo::Copied(copies) => {
                 if self.trash_rx.is_some() {
                     self.undo.push(Undo::Copied(copies));
@@ -1535,7 +1868,7 @@ impl App {
                 Err(_) => errors.push(format!("“{}” isn't empty any more", file_name(&dir))),
             },
         }
-        self.index_stale = true;
+        self.index_stale |= self.live.is_none();
         self.reload();
         self.selected = back.iter().cloned().collect();
         let text = match errors.first() {
@@ -1549,10 +1882,423 @@ impl App {
         }
     }
 
+    /// What the player saw to its end goes on the Watched list.
+    fn note_seen(&mut self) {
+        self.watch.trade(&mut self.cinema);
+    }
+
     fn say(&mut self, text: String, undo: bool, ctx: &egui::Context) {
         let until = ctx.input(|i| i.time) + 4.0;
         self.toast = Some(Toast { text, undo, until });
         ctx.request_repaint_after(std::time::Duration::from_secs_f64(4.1));
+    }
+
+    // ---------- tabs and commands ----------
+
+    fn new_tab(&mut self, view: View) {
+        self.leave_tab();
+        self.tab += 1;
+        self.tabs
+            .insert(self.tab, Tab { view: view.clone(), back: Vec::new(), forward: Vec::new(), search: String::new(), search_all: false });
+        self.back.clear();
+        self.forward.clear();
+        self.load(view);
+    }
+
+    /// Puts what's on screen back in its tab.
+    fn leave_tab(&mut self) {
+        self.tabs[self.tab] = Tab {
+            view: self.view.clone(),
+            back: std::mem::take(&mut self.back),
+            forward: std::mem::take(&mut self.forward),
+            search: std::mem::take(&mut self.search),
+            search_all: self.search_all,
+        };
+    }
+
+    /// Shows tab `at` (its place in `tabs` is up to date).
+    fn enter_tab(&mut self, at: usize) {
+        self.tab = at;
+        let t = &mut self.tabs[at];
+        self.back = std::mem::take(&mut t.back);
+        self.forward = std::mem::take(&mut t.forward);
+        let (view, search, all) = (t.view.clone(), std::mem::take(&mut t.search), t.search_all);
+        self.load(view);
+        if !search.is_empty() {
+            (self.search, self.search_all) = (search, all);
+            self.refilter();
+        }
+    }
+
+    fn show_tab(&mut self, at: usize) {
+        if at != self.tab && at < self.tabs.len() {
+            self.leave_tab();
+            self.enter_tab(at);
+        }
+    }
+
+    fn close_tab(&mut self, ctx: &egui::Context, at: usize) {
+        if self.tabs.len() == 1 {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            return;
+        }
+        self.tabs.remove(at);
+        if at == self.tab {
+            self.enter_tab(at.min(self.tabs.len() - 1));
+        } else if at < self.tab {
+            self.tab -= 1;
+        }
+    }
+
+    /// The row of tabs, once there's more than one.
+    fn tab_bar(&mut self, ui: &mut egui::Ui, p: &Pal) {
+        if self.tabs.len() < 2 {
+            return;
+        }
+        let ctx = ui.ctx().clone();
+        let (mut show, mut close, mut add) = (None, None, false);
+        egui::Panel::top("tabs").frame(Frame::new().fill(p.panel).inner_margin(Margin { left: 10, right: 10, top: 6, bottom: 0 })).show(
+            ui,
+            |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    let w = ((ui.available_width() - 36.0) / self.tabs.len() as f32 - 4.0).clamp(40.0, 210.0);
+                    for i in 0..self.tabs.len() {
+                        let on = i == self.tab;
+                        let title = view_title(if on { &self.view } else { &self.tabs[i].view });
+                        let (r, resp) = ui.allocate_exact_size(vec2(w, 30.0), Sense::click());
+                        let round = CornerRadius { nw: 8, ne: 8, sw: 0, se: 0 };
+                        if on || resp.hovered() {
+                            ui.painter().rect_filled(r, round, if on { p.bg } else { p.hover });
+                        }
+                        let mut job = egui::text::LayoutJob::simple_singleline(
+                            title.clone(),
+                            FontId::proportional(13.0),
+                            if on { p.text } else { p.muted },
+                        );
+                        job.wrap = egui::text::TextWrapping::truncate_at_width((w - 38.0).max(0.0));
+                        let g = ui.painter().layout_job(job);
+                        ui.painter().galley(r.left_center() + vec2(12.0, -g.size().y / 2.0), g, p.text);
+                        let x = Rect::from_center_size(r.right_center() - vec2(15.0, 0.0), vec2(20.0, 20.0));
+                        let cross = ui.interact(x, ui.scope_id().with(("close-tab", i)), Sense::click());
+                        if cross.hovered() {
+                            ui.painter().rect_filled(x, CornerRadius::same(5), p.line);
+                        }
+                        ui.painter().text(x.center(), Align2::CENTER_CENTER, "×", FontId::proportional(15.0), p.muted);
+                        if cross.on_hover_text("Close (Ctrl+W)").clicked() || resp.middle_clicked() {
+                            close = Some(i);
+                        } else if resp.on_hover_text(title).clicked() {
+                            show = Some(i);
+                        }
+                    }
+                    add = ui.add(Button::new(RichText::new("+").size(16.0)).frame(false)).on_hover_text("New tab (Ctrl+T)").clicked();
+                });
+            },
+        );
+        if let Some(i) = close {
+            self.close_tab(&ctx, i);
+        } else if let Some(i) = show {
+            self.show_tab(i);
+        } else if add {
+            self.command(&ctx, Cmd::NewTab);
+        }
+    }
+
+    fn command(&mut self, ctx: &egui::Context, cmd: Cmd) {
+        match cmd {
+            Cmd::NewTab => {
+                let here = if let View::Folder(f) = &self.view { f.clone() } else { places::home() };
+                self.new_tab(View::Folder(here));
+            }
+            Cmd::CloseTab => self.close_tab(ctx, self.tab),
+            Cmd::NewWindow => {
+                let here = if let View::Folder(f) = &self.view { f.clone() } else { places::home() };
+                open_window(&here);
+            }
+            Cmd::Grid => self.grid = true,
+            Cmd::List => self.grid = false,
+            Cmd::Hidden => {
+                self.show_hidden = !self.show_hidden;
+                self.refilter();
+            }
+            Cmd::Details => self.show_info = !self.show_info,
+            Cmd::Sidebar => self.show_side = !self.show_side,
+            Cmd::Refresh => self.refresh(),
+            Cmd::Search => self.focus_search = true,
+            Cmd::Settings(tab) => (self.settings_open, self.settings_tab) = (true, tab),
+            Cmd::About => self.about = true,
+            Cmd::Activity => self.activity = Some(crate::mcp::history()),
+        }
+    }
+
+    /// Everything the command box offers for what's typed: (name, shortcut or place, what it does).
+    fn commands(&self, typed: &str) -> Vec<(String, String, Action)> {
+        let mut all: Vec<(String, &str, Action)> = Vec::new();
+        let mut add = |name: &str, keys: &'static str, a: Action| all.push((name.to_string(), keys, a));
+        let here = self.current_dir().is_some();
+        let picked = self.picked();
+        if !picked.is_empty() {
+            add("Copy", "Ctrl+C", Action::Copy);
+            add("Cut", "Ctrl+X", Action::Cut);
+            if let [one] = picked.as_slice() {
+                add("Rename", "F2", Action::Rename(one.clone()));
+                if crate::archive::can_extract(one) {
+                    add("Extract here", "", Action::Extract(one.clone()));
+                }
+            } else {
+                add("Rename together", "F2", Action::RenameMany);
+            }
+            add("Compress to zip", "", Action::Compress);
+            add("Move to Trash", "Delete", Action::Trash);
+        }
+        if here {
+            add("New folder", "Ctrl+Shift+N", Action::NewFolder);
+            if self.clipboard.is_some() {
+                add("Paste", "Ctrl+V", Action::Paste);
+            }
+            add("Open terminal here", "", Action::Terminal);
+            add("Copy path", "Ctrl+Shift+C", Action::CopyPath);
+        }
+        if !self.undo.is_empty() {
+            add("Undo", "Ctrl+Z", Action::Undo);
+        }
+        add("Clean: free up space", "", Action::Go(View::Clean));
+        add("What's taking up space", "", Action::Go(View::Map));
+        add("New tab", "Ctrl+T", Action::Do(Cmd::NewTab));
+        add("Close tab", "Ctrl+W", Action::Do(Cmd::CloseTab));
+        add("New window", "Ctrl+N", Action::Do(Cmd::NewWindow));
+        add("Search files", "Ctrl+F", Action::Do(Cmd::Search));
+        add("Grid view", "Ctrl+1", Action::Do(Cmd::Grid));
+        add("List view", "Ctrl+2", Action::Do(Cmd::List));
+        add(if self.show_hidden { "Hide hidden files" } else { "Show hidden files" }, "Ctrl+H", Action::Do(Cmd::Hidden));
+        add("Preview and details", "Ctrl+I", Action::Do(Cmd::Details));
+        add("Sidebar", "F9", Action::Do(Cmd::Sidebar));
+        add("Refresh", "F5", Action::Do(Cmd::Refresh));
+        add("Settings", "Ctrl+,", Action::Do(Cmd::Settings(0)));
+        add("Theme: light, dark or system", "", Action::Do(Cmd::Settings(1)));
+        add("AI access", "", Action::Do(Cmd::Settings(4)));
+        add("What AI apps changed", "", Action::Do(Cmd::Activity));
+        add("About Tidyfold", "F1", Action::Do(Cmd::About));
+        add("Go to Home", "", Action::Go(View::Folder(places::home())));
+        for std in Std::ALL {
+            add(&format!("Go to {}", std.label()), "", Action::Go(View::Folder(std.path())));
+        }
+        for c in Cat::ALL {
+            add(&format!("Show {}", c.label().to_lowercase()), "", Action::Go(View::Category(c)));
+        }
+        add("Apps", "", Action::Go(View::Apps));
+        add("Safe folder", "", Action::Go(View::Safe));
+        if crate::trash::LISTABLE {
+            add("Open the Trash", "", Action::Go(View::Trash));
+        }
+        let lower = typed.to_lowercase();
+        let words: Vec<&str> = lower.split_whitespace().collect();
+        let mut out: Vec<(String, String, Action)> = all
+            .into_iter()
+            .filter(|(name, ..)| words.iter().all(|w| name.to_lowercase().contains(w)))
+            .map(|(name, keys, a)| (name, keys.to_string(), a))
+            .collect();
+        // Then folders anywhere, by name.
+        if let Some(idx) = self.index.as_ref().filter(|_| !words.is_empty()) {
+            let q = crate::search::Query::parse(typed);
+            for i in self.dir_names.find_in(&q, &idx.dirs, time::now(), 8) {
+                if let Some(d) = idx.dirs.get(i) {
+                    let at = d.path.parent().map(|p| p.display().to_string()).unwrap_or_default();
+                    out.push((file_name(&d.path), at, Action::Go(View::Folder(d.path.clone()))));
+                }
+            }
+        }
+        out
+    }
+
+    fn palette_dialog(&mut self, ctx: &egui::Context, p: &Pal, enter: bool, esc: bool) -> Option<Action> {
+        let mut pal = self.palette.take()?;
+        let mut list = self.commands(&pal.text);
+        let most = 10;
+        let (down, up) = ctx.input(|i| (i.key_pressed(Key::ArrowDown), i.key_pressed(Key::ArrowUp)));
+        let len = list.len();
+        if len > 0 {
+            pal.at = match (down, up) {
+                (true, _) => (pal.at + 1) % len,
+                (_, true) => (pal.at + len - 1) % len,
+                _ => pal.at.min(len - 1),
+            };
+        }
+        let mut clicked = None;
+        modal(ctx, "palette", |ui| {
+            ui.set_width(480.0);
+            let edit =
+                ui.add(TextEdit::singleline(&mut pal.text).desired_width(f32::INFINITY).hint_text("Type a command or a folder's name"));
+            // The box keeps the keyboard: arrows and Enter are for the list below it.
+            if std::mem::take(&mut pal.fresh) || !edit.has_focus() {
+                edit.request_focus();
+            }
+            if edit.changed() {
+                pal.at = 0;
+            }
+            ui.add_space(8.0);
+            ui.vertical(|ui| {
+                ui.set_min_height(most as f32 * 30.0);
+                ui.spacing_mut().item_spacing.y = 0.0;
+                if list.is_empty() {
+                    ui.label(RichText::new("Nothing by that name").color(p.muted));
+                }
+                let first = (pal.at + 1).saturating_sub(most);
+                for (i, (name, hint, _)) in list.iter().enumerate().skip(first).take(most) {
+                    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::click());
+                    if i == pal.at || resp.hovered() {
+                        ui.painter().rect_filled(r, CornerRadius::same(7), if i == pal.at { p.accent_soft } else { p.hover });
+                    }
+                    let line = |text: &str, size: f32, color: Color32, width: f32| {
+                        let mut job = egui::text::LayoutJob::simple_singleline(text.to_string(), FontId::proportional(size), color);
+                        job.wrap = egui::text::TextWrapping::truncate_at_width(width);
+                        ui.painter().layout_job(job)
+                    };
+                    let g = line(name, 13.5, p.text, r.width() * 0.55);
+                    ui.painter().galley(r.left_center() + vec2(10.0, -g.size().y / 2.0), g, p.text);
+                    let g = line(hint, 11.5, p.muted, r.width() * 0.4);
+                    ui.painter().galley(r.right_center() - vec2(10.0 + g.size().x, g.size().y / 2.0), g, p.muted);
+                    if resp.clicked() {
+                        clicked = Some(i);
+                    }
+                }
+            });
+        });
+        if let Some(i) = clicked.or((enter && len > 0).then_some(pal.at)) {
+            return Some(list.swap_remove(i).2);
+        }
+        if !esc {
+            self.palette = Some(pal);
+        }
+        None
+    }
+
+    /// "Already there": replace, keep both, or skip.
+    fn clash_dialog(&mut self, ctx: &egui::Context, p: &Pal, esc: bool) {
+        let Some(w) = &self.waiting else { return };
+        let (mut how, mut cancel) = (None, esc);
+        modal(ctx, "clash", |ui| {
+            ui.set_width(430.0);
+            let title = match w.names.as_slice() {
+                [one] => format!("“{one}” is already in “{}”", place_name(&w.dir)),
+                many => format!("{} are already in “{}”", count(many.len(), "item"), place_name(&w.dir)),
+            };
+            ui.add(egui::Label::new(RichText::new(title).size(16.0).strong()).wrap());
+            ui.add_space(6.0);
+            if w.names.len() > 1 {
+                let mut some = w.names.iter().take(4).map(|n| format!("“{n}”")).collect::<Vec<_>>().join(", ");
+                if w.names.len() > 4 {
+                    some += &format!(" and {} more", w.names.len() - 4);
+                }
+                ui.add(egui::Label::new(RichText::new(some).color(p.muted)).wrap());
+                ui.add_space(4.0);
+            }
+            ui.add(
+                egui::Label::new(RichText::new("If you replace, the old one goes to the Trash and Undo brings it back.").color(p.muted))
+                    .wrap(),
+            );
+            ui.add_space(14.0);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let size = vec2(88.0, 30.0);
+                let both = Button::new(RichText::new("Keep both").color(Color32::WHITE).strong()).fill(p.accent_deep).min_size(size);
+                if ui.add(both).clicked() {
+                    how = Some(Clash::KeepBoth);
+                }
+                if ui.add(Button::new("Replace").min_size(size)).clicked() {
+                    how = Some(Clash::Replace);
+                }
+                if ui.add(Button::new("Skip").min_size(size)).on_hover_text("Leave the ones already there, and bring the rest").clicked() {
+                    how = Some(Clash::Skip);
+                }
+                cancel |= ui.add(Button::new("Cancel").min_size(size)).clicked();
+            });
+        });
+        if let Some(how) = how {
+            if let Some(w) = self.waiting.take() {
+                self.transfer(ctx, w.paths, w.dir, w.cut, how);
+            }
+        } else if cancel {
+            self.waiting = None;
+        }
+    }
+
+    /// What AI apps changed, each with Undo.
+    fn activity_dialog(&mut self, ctx: &egui::Context, p: &Pal, esc: bool) {
+        let Some(list) = &self.activity else { return };
+        let (mut close, mut undo) = (esc, None);
+        modal(ctx, "activity", |ui| {
+            ui.set_width(480.0);
+            ui.label(RichText::new("What AI apps changed").size(17.0).strong());
+            ui.add_space(8.0);
+            if list.is_empty() {
+                ui.label(
+                    RichText::new("Nothing yet. Every change an AI app makes is listed here, and you can take it back.").color(p.muted),
+                );
+            }
+            egui::ScrollArea::vertical().max_height(340.0).show(ui, |ui| {
+                for (i, d) in list.iter().take(200).enumerate() {
+                    row(ui, p, i == 0, &d.what, &format!("{} · {}", d.who, time::ago(d.at, time::now())), |ui| {
+                        if d.undone {
+                            ui.label(RichText::new("Undone").color(p.muted));
+                        } else if ui.button("Undo").clicked() {
+                            undo = Some(d.clone());
+                        }
+                    });
+                }
+            });
+            ui.add_space(12.0);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                close |= ui.add(Button::new("Close").min_size(vec2(90.0, 30.0))).clicked();
+            });
+        });
+        if let Some(d) = undo {
+            match crate::mcp::undo(&d) {
+                Ok(n) => self.say(format!("Put back {}", count(n, "item")), false, ctx),
+                Err(e) => self.say(e, false, ctx),
+            }
+            self.activity = Some(crate::mcp::history());
+            self.relist_trash = true;
+            self.mark_changed();
+            self.reload();
+        }
+        if close {
+            self.activity = None;
+        }
+    }
+
+    fn map_view(&mut self, ui: &mut egui::Ui, p: &Pal, actions: &mut Vec<Action>) {
+        let ctx = ui.ctx().clone();
+        let mut trash = None;
+        egui::CentralPanel::default().frame(Frame::new().fill(p.bg).inner_margin(Margin { left: 16, right: 16, top: 6, bottom: 0 })).show(
+            ui,
+            |ui| {
+                let mut roots = vec![places::home(), places::root()];
+                roots.extend(self.drives.iter().map(|(_, d)| d.clone()));
+                let mut pick = None;
+                ui.horizontal_wrapped(|ui| {
+                    for r in &roots {
+                        let on = self.map.as_ref().is_some_and(|m| m.root() == r);
+                        if ui.add(Button::selectable(on, place_name(r))).clicked() {
+                            pick = Some(r.clone());
+                        }
+                    }
+                });
+                ui.add_space(4.0);
+                if let Some(r) = pick {
+                    self.start_map(&ctx, r);
+                }
+                let busy = self.trash_rx.is_some();
+                match self.map.as_mut().and_then(|m| m.ui(ui, p, busy)) {
+                    Some(crate::spacemap::Ask::Reveal(path)) if path.is_dir() => actions.push(Action::Go(View::Folder(path))),
+                    Some(crate::spacemap::Ask::Reveal(path)) => actions.push(Action::Reveal(path)),
+                    Some(crate::spacemap::Ask::Trash(path)) => trash = Some(path),
+                    None => {}
+                }
+            },
+        );
+        if let Some(path) = trash {
+            self.start_trash(&ctx, vec![path]);
+        }
     }
 
     // ---------- keyboard ----------
@@ -1565,6 +2311,9 @@ impl App {
             || self.rename_many.is_some()
             || self.new_folder.is_some()
             || self.props.is_some()
+            || self.waiting.is_some()
+            || self.palette.is_some()
+            || self.activity.is_some()
             || self.uninstall.is_some()
             || self.forever.is_some()
             || (self.in_safe() && self.safe.dialog())
@@ -1616,6 +2365,28 @@ impl App {
             }
             if i.consume_key(egui::Modifiers::COMMAND, Key::F) {
                 self.focus_search = true;
+            }
+            if !dialog {
+                let (ctrl, shift) = (egui::Modifiers::COMMAND, egui::Modifiers::SHIFT);
+                if i.consume_key(ctrl, Key::K) || i.consume_key(ctrl | shift, Key::P) {
+                    self.palette = Some(Palette { text: String::new(), at: 0, fresh: true });
+                }
+                if i.consume_key(ctrl, Key::T) {
+                    out.push(Action::Do(Cmd::NewTab));
+                }
+                if i.consume_key(ctrl, Key::W) {
+                    out.push(Action::Do(Cmd::CloseTab));
+                }
+                // The Mac keeps ⌘Tab for itself: Ctrl+Tab switches tabs everywhere.
+                let n = self.tabs.len();
+                let to = if i.consume_key(egui::Modifiers::CTRL | shift, Key::Tab) {
+                    (self.tab + n - 1) % n
+                } else if i.consume_key(egui::Modifiers::CTRL, Key::Tab) {
+                    (self.tab + 1) % n
+                } else {
+                    self.tab
+                };
+                self.show_tab(to);
             }
             if i.consume_key(egui::Modifiers::COMMAND, Key::L) {
                 if let View::Folder(p) = &self.view {
@@ -2044,7 +2815,8 @@ impl App {
                             self.show_info = !self.show_info;
                         }
                         if self.view != View::Clean {
-                            let files = !matches!(self.view, View::Apps | View::Trash | View::Safe | View::Watch | View::Photos);
+                            let files =
+                                !matches!(self.view, View::Apps | View::Trash | View::Safe | View::Watch | View::Photos | View::Map);
                             let (g, tip) = if self.grid { (Glyph::List, "List view") } else { (Glyph::Grid, "Grid view") };
                             if files && tool(ui, p, g, true, tip) {
                                 self.grid = !self.grid;
@@ -2070,7 +2842,10 @@ impl App {
                                     }
                                 });
                             }
-                            self.search_box(ui, p);
+                            // Movies has its own, wide one.
+                            if self.view != View::Watch || self.search_all {
+                                self.search_box(ui, p);
+                            }
                         }
                         ui.with_layout(Layout::left_to_right(Align::Center), |ui| self.breadcrumbs(ui, p, actions));
                     });
@@ -2106,7 +2881,9 @@ impl App {
                                     .align(egui::Align2::LEFT_CENTER)
                                     .hint_text(hint),
                             )
-                            .on_hover_text("Words in any order. Filters: ext:pdf  kind:video  size:>100mb  modified:<7d");
+                            .on_hover_text(
+                                "Words in any order. Filters: ext:pdf  kind:video  size:>100mb  modified:<7d  modified:2025  *.jpg  work/",
+                            );
                         if self.focus_search {
                             edit.request_focus();
                             self.focus_search = false;
@@ -2124,7 +2901,7 @@ impl App {
                         let label = RichText::new("Everywhere").size(11.5).color(if self.search_all { p.text } else { p.muted });
                         if ui
                             .add(Button::selectable(self.search_all, label))
-                            .on_hover_text("Search every file in your home folder")
+                            .on_hover_text("Search every file and folder in your home folder")
                             .clicked()
                         {
                             self.search_all = !self.search_all;
@@ -2247,6 +3024,9 @@ impl App {
             View::Apps => {
                 ui.label(RichText::new("Apps").size(16.0).strong());
             }
+            View::Map => {
+                ui.label(RichText::new("What's taking up space").size(16.0).strong());
+            }
             View::Trash => {
                 ui.label(RichText::new("Trash").size(16.0).strong());
             }
@@ -2299,7 +3079,7 @@ impl App {
                         (View::Clean, _) => String::new(),
                         (View::Apps, Some(a)) => count(a.len(), "app"),
                         (View::Apps, None) => String::new(),
-                        (View::Trash | View::Safe | View::Watch | View::Photos, _) => String::new(),
+                        (View::Trash | View::Safe | View::Watch | View::Photos | View::Map, _) => String::new(),
                         _ => count(n, "item"),
                     };
                     if sel > 0 {
@@ -2320,7 +3100,7 @@ impl App {
                         }
                         let frac = if total > 0 { (done as f32 / total as f32).min(1.0) } else { 0.0 };
                         ui.add(egui::ProgressBar::new(frac).desired_width(120.0).desired_height(6.0).fill(p.accent));
-                        let verb = if job.cut { "Moving" } else { "Copying" };
+                        let verb = job.work.words().0;
                         let what = if total > 0 {
                             format!("{verb}… {} of {}", time::size(done), time::size(total))
                         } else {
@@ -2426,6 +3206,14 @@ impl App {
             actions.push(Action::Open(path.clone()));
             ui.close();
         }
+        if !many && path.is_dir() && ui.button("Open in new tab").clicked() {
+            actions.push(Action::Tab(path.clone()));
+            ui.close();
+        }
+        if !many && crate::archive::can_extract(&path) && ui.button("Extract here").clicked() {
+            actions.push(Action::Extract(path.clone()));
+            ui.close();
+        }
         if !many && path.is_dir() && ui.button("Open in new window").clicked() {
             open_window(&path);
             ui.close();
@@ -2463,6 +3251,10 @@ impl App {
         }
         if many && ui.button(format!("Rename {} items…", self.selected.len())).clicked() {
             actions.push(Action::RenameMany);
+            ui.close();
+        }
+        if ui.button("Compress to zip").clicked() {
+            actions.push(Action::Compress);
             ui.close();
         }
         if ui.button("Copy path").clicked() {
@@ -2646,6 +3438,9 @@ impl App {
                     if resp.double_clicked() {
                         actions.push(Action::Open(self.shown[i].path.clone()));
                     }
+                    if resp.middle_clicked() && self.shown[i].is_dir {
+                        actions.push(Action::Tab(self.shown[i].path.clone()));
+                    }
                     let show_place = !matches!(self.view, View::Folder(_)) || self.search_all;
                     resp.context_menu(|ui| self.item_menu(ui, i, show_place, actions));
                 }
@@ -2770,6 +3565,9 @@ impl App {
                 }
                 if resp.double_clicked() {
                     actions.push(Action::Open(self.shown[i].path.clone()));
+                }
+                if resp.middle_clicked() && self.shown[i].is_dir {
+                    actions.push(Action::Tab(self.shown[i].path.clone()));
                 }
                 resp.context_menu(|ui| self.item_menu(ui, i, show_place, actions));
             }
@@ -2995,13 +3793,23 @@ impl App {
             });
             ui.add_space(12.0);
             ui.vertical_centered(|ui| {
-                segmented(ui, p, "settings-tab", &mut self.settings_tab, &[(0, "General"), (1, "Appearance"), (2, "Clean"), (3, "About")]);
+                segmented(
+                    ui,
+                    p,
+                    "settings-tab",
+                    &mut self.settings_tab,
+                    &[(0, "General"), (1, "Appearance"), (2, "Clean"), (5, "Default apps"), (4, "AI"), (3, "About")],
+                );
             });
             ui.add_space(14.0);
-            // Every tab is as tall as the tallest, so the window doesn't jump.
-            ui.vertical(|ui| {
-                ui.set_min_height(300.0);
+            // One size for every tab, so the window never jumps: what's longer scrolls inside.
+            let tall = (ctx.content_rect().height() - 210.0).clamp(160.0, 440.0);
+            let area = egui::ScrollArea::vertical().id_salt(("settings", self.settings_tab)).auto_shrink([false, false]);
+            area.min_scrolled_height(tall).max_height(tall).show(ui, |ui| {
+                // Room for the scroll bar, on every tab alike.
+                ui.set_max_width(526.0);
                 match self.settings_tab {
+                    5 => self.defaults.ui(ui, p, true),
                     0 => {
                         card(ui, p, |ui| {
                             row(ui, p, true, "Start in", "Where Tidyfold opens", |ui| {
@@ -3049,6 +3857,19 @@ impl App {
                                         self.cinema.forget();
                                     }
                                 });
+                            }
+                            if self.prefs.player {
+                                row(
+                                    ui,
+                                    p,
+                                    false,
+                                    "Load films ahead",
+                                    "While you watch from a server: up to 320 MB on disk, then deleted",
+                                    |ui| {
+                                        toggle(ui, p, &mut self.prefs.read_ahead);
+                                    },
+                                );
+                                crate::widgets::film_rows(ui, p, &mut self.prefs);
                             }
                             row(ui, p, false, "Photos", "Your photos by month, a viewer with fixes, slideshows and look-alikes", |ui| {
                                 toggle(ui, p, &mut self.prefs.photos);
@@ -3124,6 +3945,7 @@ impl App {
                             }
                         });
                     }
+                    4 => self.ai_settings(ui, p),
                     _ => {
                         card(ui, p, |ui| {
                             row(
@@ -3137,6 +3959,9 @@ impl App {
                                     if ui.add_enabled(!busy, Button::new(if busy { "Checking…" } else { "Check for updates" })).clicked()
                                     {
                                         self.check_for_update(ui.ctx(), true);
+                                    }
+                                    if ui.button("Older versions").clicked() {
+                                        open_path(Path::new(crate::update::ALL_VERSIONS));
                                     }
                                 },
                             );
@@ -3176,7 +4001,7 @@ impl App {
                                 },
                             );
                             if self.prefs.player {
-                                let who = "Player: mpv. Posters: OMDb, CC BY-NC 4.0. Subtitles: OpenSubtitles.com";
+                                let who = "mpv, IMDb, Wikidata, Wikipedia (CC BY-SA), OMDb (CC BY-NC 4.0), SubSource, BanglaSubtitle, OpenSubtitles";
                                 row(ui, p, false, "Movies is made possible by", who, |_| {});
                             }
                             row(ui, p, false, "Star, support, report a problem", "Links to GitHub and Buy me a coffee", |ui| {
@@ -3224,13 +4049,85 @@ impl App {
             }
         }
         if about || hood {
+            self.defaults.forget();
             self.settings_open = false;
             self.about = about;
             self.hood_open = hood;
         }
         if close {
+            self.defaults.forget();
             self.settings_open = false;
         }
+    }
+
+    fn ai_settings(&mut self, ui: &mut egui::Ui, p: &Pal) {
+        let now = time::now();
+        let hint = "Your own AI app can find, sort and clean files with Tidyfold's tools. Tidyfold itself sends nothing anywhere.";
+        ui.label(RichText::new(hint).size(12.5).color(p.muted));
+        ui.add_space(10.0);
+        card(ui, p, |ui| {
+            row(ui, p, true, "Let AI apps use Tidyfold", "Claude, or any app that speaks MCP. It can look, not touch", |ui| {
+                if toggle(ui, p, &mut self.prefs.mcp) {
+                    // Off means off: switching back on starts from looking only.
+                    (self.prefs.ai_changes_until, self.prefs.ai_trash_until) = (0, 0);
+                }
+            });
+            if !self.prefs.mcp {
+                return;
+            }
+            row(ui, p, false, "Connect your AI app", "Paste this into its MCP settings", |ui| {
+                if ui.button("Copy setup").clicked() {
+                    ui.ctx().copy_text(crate::mcp::setup());
+                    self.toast = Some(Toast {
+                        text: "Copied. Paste it into your AI app's MCP settings".into(),
+                        undo: false,
+                        until: ui.input(|i| i.time) + 4.0,
+                    });
+                }
+            });
+            row(ui, p, false, "Read inside text files", "Off: it sees only names, sizes and dates", |ui| {
+                toggle(ui, p, &mut self.prefs.ai_read);
+            });
+            for (title, what, until) in [
+                ("Allow changes for one hour", "Make folders, move, rename and copy", &mut self.prefs.ai_changes_until),
+                ("Allow the Trash for one hour", "It can never delete anything for good", &mut self.prefs.ai_trash_until),
+            ] {
+                let left = *until - now;
+                let mut on = (1..=crate::mcp::SESSION).contains(&left);
+                let hint = if on { format!("{what}. {} min left", left / 60 + 1) } else { what.to_string() };
+                row(ui, p, false, title, &hint, |ui| {
+                    if toggle(ui, p, &mut on) {
+                        *until = if on { now + crate::mcp::SESSION } else { 0 };
+                    }
+                });
+            }
+            let hint = match self.prefs.ai_folders.len() {
+                0 => "Your home folder, without hidden files or the Safe folder".to_string(),
+                n => format!("Your home folder and {} more", count(n, "folder")),
+            };
+            row(ui, p, false, "Folders it may use", &hint, |ui| {
+                if !self.prefs.ai_folders.is_empty() && ui.button("Only Home").clicked() {
+                    self.prefs.ai_folders.clear();
+                }
+                let open = match &self.view {
+                    View::Folder(f) if !f.starts_with(places::home()) && f.parent().is_some() && !self.prefs.ai_folders.contains(f) => {
+                        Some(f.clone())
+                    }
+                    _ => None,
+                };
+                if let Some(f) = open {
+                    if ui.button(format!("Add “{}”", two_lines(&file_name(&f), 9))).on_hover_text(f.display().to_string()).clicked() {
+                        self.prefs.ai_folders.push(f);
+                    }
+                }
+            });
+            row(ui, p, false, "Activity", "Every change an AI app made, each with Undo", |ui| {
+                if ui.button("Show").clicked() {
+                    self.activity = Some(crate::mcp::history());
+                    self.settings_open = false;
+                }
+            });
+        });
     }
 
     /// "⚙ Native Rust 38 MB · 0.2 s" at the right of the status bar: true when clicked.
@@ -3995,6 +4892,7 @@ impl App {
             && self.apps_rx.is_none()
             && self.clean.as_ref().is_none_or(Clean::ready)
             && !loading
+            && (self.view != View::Map || self.map.as_ref().is_some_and(|m| m.ready()))
             && self.safe.settled()
             && self.watch.settled()
             && (self.view != View::Photos || self.photos.settled() && self.frame > 240);
@@ -4036,18 +4934,7 @@ impl App {
 
     fn capture(&mut self, ctx: &egui::Context) {
         let Some(path) = self.shot.take() else { return };
-        let ctx2 = ctx.clone();
-        let callback = egui::ScreenshotCallback::new(move |img| {
-            let [w, h] = img.resolution();
-            let rgb: Vec<u8> = img.pixels().iter().flat_map(|c| [c.r(), c.g(), c.b()]).collect();
-            match image::save_buffer(&path, &rgb, w as u32, h as u32, image::ExtendedColorType::Rgb8) {
-                Ok(()) => println!("screenshot saved to {}", path.display()),
-                Err(e) => eprintln!("screenshot failed: {e}"),
-            }
-            ctx2.send_viewport_cmd(egui::ViewportCommand::Close);
-            ctx2.request_repaint();
-        });
-        ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(callback));
+        crate::widgets::capture(ctx, path);
     }
 }
 
@@ -4083,6 +4970,7 @@ impl App {
             }
         }
         self.was_focused = focused;
+        self.note_seen();
         if self.cinema.open() {
             match self.cinema.ui(ui) {
                 Some(crate::player::Ask::Elsewhere(f)) => {
@@ -4126,6 +5014,7 @@ impl App {
         let mut actions = self.keys(&ctx);
         self.sidebar(ui, &p, &mut actions);
         self.update_bar(ui, &p);
+        self.tab_bar(ui, &p);
         self.toolbar(ui, &p, &mut actions);
         self.status(ui, &p, &mut actions);
         let target = self.info_target();
@@ -4135,7 +5024,7 @@ impl App {
         };
         self.preview.want(want.as_deref(), &ctx);
         if self.show_info
-            && !matches!(self.view, View::Apps | View::Trash | View::Safe | View::Watch | View::Photos)
+            && !matches!(self.view, View::Apps | View::Trash | View::Safe | View::Watch | View::Photos | View::Map)
             && (self.view != View::Clean || matches!(target, Target::One(_)))
         {
             self.info_panel(ui, &p, &target, &mut actions);
@@ -4157,6 +5046,9 @@ impl App {
                             if let Some(path) = c.reveal.take() {
                                 actions.push(Action::Reveal(path));
                             }
+                            if std::mem::take(&mut c.map) {
+                                actions.push(Action::Go(View::Map));
+                            }
                             if c.stale && self.index_rx.is_none() && !self.index_stale {
                                 // Undo brought files back: look again.
                                 c.stale = false;
@@ -4175,6 +5067,8 @@ impl App {
             if let Some(paths) = trash_paths {
                 self.start_trash(&ctx, paths);
             }
+        } else if self.view == View::Map && !(self.search_all && !self.search.trim().is_empty()) {
+            self.map_view(ui, &p, &mut actions);
         } else if self.view == View::Apps && !(self.search_all && !self.search.trim().is_empty()) {
             self.apps_view(ui, &p, &ctx);
         } else if self.view == View::Trash && !(self.search_all && !self.search.trim().is_empty()) {
@@ -4184,13 +5078,20 @@ impl App {
             self.safe.ui(ui, &p, &search);
         } else if self.view == View::Watch && !(self.search_all && !self.search.trim().is_empty()) {
             self.cinema.resume = self.prefs.resume;
-            let (search, marks) = (self.search.clone(), self.cinema.marks());
+            self.cinema.read_ahead = self.prefs.read_ahead;
+            self.watch.read_ahead = self.prefs.read_ahead;
+            (self.watch.posters.off, self.watch.high_quality) = (!self.prefs.posters, self.prefs.high_quality);
+            let marks = self.cinema.marks();
+            let focus = std::mem::take(&mut self.focus_search);
             let videos = self.index.as_ref().map(|i| i.files.as_slice());
-            match self.watch.ui(ui, &p, videos, &marks, &search, &mut self.thumbs) {
+            match self.watch.ui(ui, &p, videos, &marks, (&mut self.search, focus), &mut self.thumbs) {
                 Some(crate::watch::Ask::Play(list, at)) => {
                     self.cinema.resume = self.prefs.resume;
                     self.cinema.play(&ctx, list, at);
                 }
+                Some(crate::watch::Ask::Forget(key)) => self.cinema.forget_one(&key),
+                // Here the whole computer is indexed anyway.
+                Some(crate::watch::Ask::Local) => {}
                 Some(crate::watch::Ask::Say(text)) => self.say(text, false, &ctx),
                 None => {}
             }
@@ -4202,6 +5103,19 @@ impl App {
             self.files(ui, &p, &mut actions);
         }
         self.dialogs(&ctx, &p);
+        let (enter, esc) = ctx.input(|i| (i.key_pressed(Key::Enter), i.key_pressed(Key::Escape)));
+        self.clash_dialog(&ctx, &p, esc);
+        self.activity_dialog(&ctx, &p, esc);
+        actions.extend(self.palette_dialog(&ctx, &p, enter, esc));
+        // Files dropped here from another app are copied, never taken from it.
+        let dropped: Vec<PathBuf> =
+            ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).filter(|p| p.is_absolute()).collect());
+        if let (false, Some(dir)) = (dropped.is_empty(), self.current_dir()) {
+            actions.push(Action::Drop(dir.to_path_buf(), dropped, true));
+        }
+        if let Some(size) = ctx.input(|i| i.viewport().inner_rect).map(|r| r.size() * ctx.zoom_factor()) {
+            self.window = Some((size.x.round() as u32, size.y.round() as u32));
+        }
         self.uninstall_dialog(&ctx, &p);
         self.forever_dialog(&ctx, &p);
         self.about_dialog(&ctx, &p);
@@ -4269,10 +5183,17 @@ impl eframe::App for App {
 
     fn on_exit(&mut self, gl: Option<&eframe::glow::Context>) {
         self.cinema.shut();
+        self.note_seen();
+        crate::ahead::finish();
         if let Some(gl) = gl {
             crate::mpv::finish(gl);
         }
         self.index_stop.store(true, Ordering::Relaxed);
+        if self.window != self.saved.window && std::env::var_os("TIDYFOLD_SHOT").is_none() {
+            let mut disk = crate::settings::Settings::load();
+            disk.window = self.window;
+            disk.save();
+        }
         if let Some(c) = &self.clean {
             c.stop();
         }
@@ -4289,11 +5210,44 @@ impl eframe::App for App {
 // ---------- small helpers ----------
 
 fn rec_entry(f: &FileRec) -> Entry {
-    Entry { name: file_name(&f.path), path: f.path.clone(), is_dir: false, size: f.size, modified: f.modified, kind: f.kind, hidden: false }
+    Entry {
+        name: file_name(&f.path),
+        path: f.path.clone(),
+        is_dir: f.kind == Kind::Folder,
+        size: f.size,
+        modified: f.modified,
+        kind: f.kind,
+        hidden: false,
+    }
 }
 
-pub fn file_name(p: &Path) -> String {
-    p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.display().to_string())
+fn index_file() -> PathBuf {
+    crate::places::data().join("index")
+}
+
+/// A folder's name as people know it: Home, Computer, or its own.
+pub fn place_name(p: &Path) -> String {
+    if p == places::home() {
+        "Home".into()
+    } else if p == places::root() {
+        "Computer".into()
+    } else {
+        file_name(p)
+    }
+}
+
+fn view_title(v: &View) -> String {
+    match v {
+        View::Folder(f) => place_name(f),
+        View::Category(c) => c.label().into(),
+        View::Clean => "Clean".into(),
+        View::Apps => "Apps".into(),
+        View::Safe => "Safe folder".into(),
+        View::Map => "Space".into(),
+        View::Watch => "Movies".into(),
+        View::Photos => "Photos".into(),
+        View::Trash => "Trash".into(),
+    }
 }
 
 pub fn count(n: usize, what: &str) -> String {
@@ -4404,51 +5358,6 @@ pub fn open_window(dir: &Path) {
     if let Ok(mut child) = std::process::Command::new(exe).arg(dir).stdout(std::process::Stdio::null()).spawn() {
         // Collect it when it closes, so it doesn't linger as a zombie process.
         std::thread::spawn(move || child.wait());
-    }
-}
-
-/// Why the last open failed, for the window to say (opening happens off its thread).
-static OPEN_FAILED: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
-/// The window, for threads that need to wake it.
-pub static WINDOW: std::sync::OnceLock<egui::Context> = std::sync::OnceLock::new();
-
-/// The message for an open that failed since the last call, if any.
-pub fn open_failure() -> Option<String> {
-    OPEN_FAILED.lock().unwrap_or_else(|e| e.into_inner()).take()
-}
-
-pub fn open_path(path: &Path) {
-    #[cfg(target_os = "windows")]
-    let r = {
-        // Through explorer, never `cmd /C start`: cmd would run `&` in a file name as a command.
-        // Quoted as one argument: explorer splits an unquoted path at commas.
-        use std::os::windows::process::CommandExt;
-        std::process::Command::new("explorer.exe").raw_arg(format!("\"{}\"", path.display())).spawn()
-    };
-    #[cfg(target_os = "macos")]
-    let r = std::process::Command::new("open").arg(path).stderr(std::process::Stdio::null()).spawn();
-    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-    let r = std::process::Command::new("xdg-open").arg(path).stderr(std::process::Stdio::null()).spawn();
-    let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
-    let fail = |text: String| *OPEN_FAILED.lock().unwrap_or_else(|e| e.into_inner()) = Some(text);
-    match r {
-        Err(_) => fail(format!("Couldn't open “{name}”: no program here opens files")),
-        // explorer.exe reports nothing useful in its exit code; the others say when no app
-        // handles the file.
-        Ok(mut child) if !cfg!(windows) => {
-            std::thread::spawn(move || {
-                if child.wait().is_ok_and(|s| !s.success()) {
-                    fail(format!("No app is set up to open “{name}”. Try Open with…"));
-                    // Wake the window so it says so now, not at the next mouse move.
-                    if let Some(ctx) = WINDOW.get() {
-                        ctx.request_repaint();
-                    }
-                }
-            });
-        }
-        Ok(mut child) => {
-            std::thread::spawn(move || child.wait());
-        }
     }
 }
 
@@ -4634,185 +5543,6 @@ fn background_menu(ui: &mut egui::Ui, can_paste: bool, in_folder: bool, actions:
         actions.push(Action::Properties);
         ui.close();
     }
-}
-
-/// A dialog that blocks the window behind it: clicks there do nothing while it's open (a
-/// sidebar click under "New folder" used to change where the folder would go).
-pub fn modal(ctx: &egui::Context, id: &str, add: impl FnOnce(&mut egui::Ui)) {
-    let p = theme::pal(ctx);
-    // A shade away from the cards inside, with room around the edges.
-    let fill = if ctx.theme() == egui::Theme::Dark { p.panel } else { p.bg };
-    let shown = appear(ctx, egui::Id::unique(("modal-in", id)), 0, 0.2);
-    let frame = Frame::popup(&ctx.global_style())
-        .fill(fill.gamma_multiply(shown))
-        .stroke(Stroke::new(1.0, p.line.gamma_multiply(shown)))
-        .corner_radius(CornerRadius::same(14))
-        .inner_margin(Margin::same(20));
-    egui::Modal::new(egui::Id::unique(("modal", id))).frame(frame).show(ctx, |ui| {
-        ui.set_min_width(340.0);
-        ui.set_opacity(shown);
-        add(ui);
-    });
-}
-
-/// 0 to 1 while something comes into view, quick at first and settling softly. It starts over
-/// when `key` changes, or when it wasn't drawn on the last frame; at rest it asks for nothing.
-pub fn appear(ctx: &egui::Context, id: egui::Id, key: u64, secs: f32) -> f32 {
-    let secs = theme::anim(secs);
-    let (now, frame) = (ctx.input(|i| i.time), ctx.cumulative_frame_nr());
-    let start = ctx.data_mut(|d| {
-        let (start, k, seen) = d.get_temp::<(f64, u64, u64)>(id).unwrap_or((now, key, frame));
-        let start = if k != key || frame > seen + 1 { now } else { start };
-        d.insert_temp(id, (start, key, frame));
-        start
-    });
-    if secs <= 0.0 {
-        return 1.0;
-    }
-    let t = ((now - start) as f32 / secs).clamp(0.0, 1.0);
-    if t < 1.0 {
-        ctx.request_repaint();
-    }
-    1.0 - (1.0 - t).powi(3)
-}
-
-/// A rounded group of settings rows, like System Settings.
-fn card(ui: &mut egui::Ui, p: &Pal, add: impl FnOnce(&mut egui::Ui)) {
-    Frame::new()
-        .fill(p.card)
-        .stroke(Stroke::new(1.0, p.line))
-        .corner_radius(CornerRadius::same(10))
-        .inner_margin(Margin::symmetric(16, 0))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            add(ui);
-        });
-}
-
-/// One setting: its name and a short hint on the left, its control on the right, a thin line
-/// above every row but the first.
-fn row(ui: &mut egui::Ui, p: &Pal, first: bool, title: &str, hint: &str, control: impl FnOnce(&mut egui::Ui)) {
-    if !first {
-        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
-        ui.painter().hline(r.x_range(), r.center().y, Stroke::new(1.0, p.line));
-    }
-    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 54.0), Sense::hover());
-    let at = r.left_center();
-    ui.painter().text(at - vec2(0.0, 9.0), Align2::LEFT_CENTER, title, FontId::proportional(14.0), p.text);
-    ui.painter().text(at + vec2(0.0, 10.0), Align2::LEFT_CENTER, hint, FontId::proportional(12.0), p.muted);
-    ui.scope_builder(egui::UiBuilder::new().max_rect(r).layout(Layout::right_to_left(Align::Center)), control);
-}
-
-/// An on/off switch.
-fn toggle(ui: &mut egui::Ui, p: &Pal, on: &mut bool) -> bool {
-    let (r, resp) = ui.allocate_exact_size(vec2(40.0, 23.0), Sense::click());
-    if resp.clicked() {
-        *on = !*on;
-    }
-    let t = ui.ctx().animate_bool_with_time(resp.id, *on, theme::anim(0.14));
-    let off = if ui.visuals().dark_mode { Color32::from_gray(78) } else { Color32::from_gray(206) };
-    ui.painter().rect_filled(r, CornerRadius::same(12), off.lerp_to_gamma(p.accent_deep, t));
-    let x = egui::lerp(r.left() + 11.5..=r.right() - 11.5, t);
-    ui.painter().circle_filled(pos2(x, r.center().y + 0.6), 9.6, Color32::from_black_alpha(40));
-    ui.painter().circle_filled(pos2(x, r.center().y), 9.5, Color32::WHITE);
-    resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
-}
-
-/// A row of joined buttons, one of them chosen.
-pub fn segmented<T: PartialEq + Copy>(ui: &mut egui::Ui, p: &Pal, salt: &str, value: &mut T, choices: &[(T, &str)]) -> bool {
-    let font = FontId::proportional(13.0);
-    let galleys: Vec<_> = choices.iter().map(|(_, l)| ui.painter().layout_no_wrap(l.to_string(), font.clone(), p.text)).collect();
-    let widths: Vec<f32> = galleys.iter().map(|g| (g.size().x + 26.0).max(54.0)).collect();
-    let (r, _) = ui.allocate_exact_size(vec2(widths.iter().sum::<f32>() + 4.0, 30.0), Sense::hover());
-    let dark = ui.visuals().dark_mode;
-    ui.painter().rect_filled(r, CornerRadius::same(8), if dark { Color32::from_gray(38) } else { p.hover });
-    // The chosen button's chip slides over to a new choice.
-    if let Some(i) = choices.iter().position(|(v, _)| v == value) {
-        let slide = |what: &str, to: f32| ui.ctx().animate_value_with_time(egui::Id::unique((salt, what)), to, theme::anim(0.16));
-        let (off, w) = (slide("x", widths[..i].iter().sum()), slide("w", widths[i]));
-        let chip = Rect::from_min_size(pos2(r.left() + 2.0 + off, r.top() + 2.0), vec2(w, 26.0));
-        let fill = if dark { Color32::from_rgb(0x4a, 0x50, 0x42) } else { Color32::WHITE };
-        let shade = Color32::from_black_alpha(if dark { 60 } else { 22 });
-        ui.painter().rect_filled(chip.translate(vec2(0.0, 0.8)), CornerRadius::same(6), shade);
-        ui.painter().rect_filled(chip, CornerRadius::same(6), fill);
-    }
-    let mut x = r.left() + 2.0;
-    let mut changed = false;
-    for (i, ((v, label), w)) in choices.iter().zip(&widths).enumerate() {
-        let seg = Rect::from_min_size(pos2(x, r.top() + 2.0), vec2(*w, 26.0));
-        x += w;
-        let resp = ui.interact(seg, egui::Id::unique((salt, i)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
-        let chosen = *value == *v;
-        if resp.clicked() && !chosen {
-            *value = *v;
-            changed = true;
-        }
-        if !chosen && i > 0 && *value != choices[i - 1].0 {
-            // A faint divider between two buttons that aren't chosen.
-            ui.painter().vline(seg.left(), seg.y_range().shrink(6.0), Stroke::new(1.0, p.line));
-        }
-        let color = if chosen || resp.hovered() { p.text } else { p.muted };
-        ui.painter().text(seg.center(), Align2::CENTER_CENTER, *label, font.clone(), color);
-    }
-    changed
-}
-
-/// A small picture of the window in a theme, to pick it by.
-fn theme_tile(ui: &mut egui::Ui, p: &Pal, look: crate::settings::Look, name: &str, chosen: bool) -> bool {
-    use crate::settings::Look;
-    let (r, resp) = ui.allocate_exact_size(vec2(146.0, 112.0), Sense::click());
-    let pic = Rect::from_min_size(r.min + vec2(3.0, 3.0), vec2(140.0, 80.0));
-    let mini = |painter: &egui::Painter, q: &Pal| {
-        painter.rect_filled(pic, CornerRadius::same(7), q.bg);
-        let side = Rect::from_min_max(pic.min, pos2(pic.left() + 40.0, pic.bottom()));
-        painter.rect_filled(side, CornerRadius { nw: 7, sw: 7, ne: 0, se: 0 }, q.panel);
-        for k in 0..4 {
-            let y = pic.top() + 14.0 + k as f32 * 11.0;
-            let w = if k == 0 { 24.0 } else { 18.0 + (k % 2) as f32 * 6.0 };
-            painter.rect_filled(
-                Rect::from_min_size(pos2(side.left() + 7.0, y), vec2(w, 4.0)),
-                CornerRadius::same(2),
-                if k == 1 { q.accent } else { q.line },
-            );
-        }
-        for k in 0..6 {
-            let (cx, cy) = ((k % 3) as f32, (k / 3) as f32);
-            let at = pos2(side.right() + 12.0 + cx * 30.0, pic.top() + 14.0 + cy * 30.0);
-            painter.rect_filled(Rect::from_min_size(at, vec2(20.0, 15.0)), CornerRadius::same(3), q.folder);
-            painter.rect_filled(Rect::from_min_size(at + vec2(2.0, 19.0), vec2(16.0, 3.0)), CornerRadius::same(1), q.line);
-        }
-    };
-    let painter = ui.painter();
-    match look {
-        Look::Light => mini(painter, &theme::LIGHT),
-        Look::Dark => mini(painter, &theme::DARK),
-        Look::System => {
-            let half = pic.center().x;
-            mini(&painter.with_clip_rect(Rect::from_min_max(pic.min, pos2(half, pic.bottom()))), &theme::LIGHT);
-            mini(&painter.with_clip_rect(Rect::from_min_max(pos2(half, pic.top()), pic.max)), &theme::DARK);
-        }
-    }
-    let ring = if chosen {
-        Stroke::new(2.5, p.accent)
-    } else if resp.hovered() {
-        Stroke::new(1.0, p.muted)
-    } else {
-        Stroke::new(1.0, p.line)
-    };
-    painter.rect_stroke(pic.expand(if chosen { 2.0 } else { 0.0 }), CornerRadius::same(9), ring, egui::StrokeKind::Outside);
-    let label = FontId::proportional(13.0);
-    painter.text(pos2(r.center().x, pic.bottom() + 17.0), Align2::CENTER_CENTER, name, label, if chosen { p.text } else { p.muted });
-    resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
-}
-
-pub fn buttons(ui: &mut egui::Ui, p: &Pal, ok_label: &str) -> (bool, bool) {
-    let mut out = (false, false);
-    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-        let size = vec2(96.0, 30.0);
-        out.0 = ui.add(Button::new(RichText::new(ok_label).color(Color32::WHITE).strong()).fill(p.accent_deep).min_size(size)).clicked();
-        out.1 = ui.add(Button::new("Cancel").min_size(size)).clicked();
-    });
-    out
 }
 
 #[cfg(test)]

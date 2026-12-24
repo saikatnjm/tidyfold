@@ -248,8 +248,22 @@ impl Parser<'_> {
     }
 }
 
+impl std::fmt::Display for Json {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        let list = |items: Vec<String>| items.join(",");
+        match self {
+            Json::Null => write!(f, "null"),
+            Json::Bool(b) => write!(f, "{b}"),
+            Json::Num(n) => write!(f, "{n}"),
+            Json::Str(s) => write!(f, "{}", json_string(s)),
+            Json::Arr(a) => write!(f, "[{}]", list(a.iter().map(Json::to_string).collect())),
+            Json::Obj(o) => write!(f, "{{{}}}", list(o.iter().map(|(k, v)| format!("{}:{v}", json_string(k))).collect())),
+        }
+    }
+}
+
 /// `s` as a JSON string, quotes and all.
-fn json_string(s: &str) -> String {
+pub fn json_string(s: &str) -> String {
     let mut out = String::from("\"");
     for c in s.chars() {
         match c {
@@ -501,8 +515,32 @@ fn split_status(mut out: Vec<u8>) -> Option<(u16, Vec<u8>)> {
     Some((status, out))
 }
 
-/// One request (blocking). Reads at most `max` bytes, whatever the server claims.
+/// One request, for the few places that need more than [`fetch`] gives.
+#[derive(Clone, Copy)]
+pub struct Request<'a> {
+    pub url: &'a str,
+    pub headers: &'a [String],
+    pub body: Option<&'a str>,
+    pub max: usize,
+    pub secs: u32,
+}
+
+impl<'a> Request<'a> {
+    pub fn new(url: &'a str) -> Request<'a> {
+        Request { url, headers: &[], body: None, max: MAX_ANSWER, secs: 30 }
+    }
+}
+
 fn fetch(url: &str, headers: &[String], body: Option<&str>, max: usize) -> Option<(u16, Vec<u8>)> {
+    request(&Request { headers, body, max, ..Request::new(url) })
+}
+
+/// Runs a request (blocking). Reads at most `max` bytes, whatever the server claims.
+pub fn request(r: &Request) -> Option<(u16, Vec<u8>)> {
+    let max = r.max;
+    // curl takes the last of two settings.
+    let more = format!("max-time = {}\ncompressed\n", r.secs);
+    let text = config(r.url, r.headers, r.body) + &more;
     let mut c = Command::new(if cfg!(windows) { "curl.exe" } else { "curl" });
     // -q first: the person's own .curlrc stays out of it
     c.args(["-q", "-K", "-"]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
@@ -510,7 +548,7 @@ fn fetch(url: &str, headers: &[String], body: Option<&str>, max: usize) -> Optio
     std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0800_0000); // no console window
     let mut child = c.spawn().ok()?;
     // dropping the pipe after writing tells curl the config is complete
-    let sent = child.stdin.take().is_some_and(|mut i| i.write_all(config(url, headers, body).as_bytes()).is_ok());
+    let sent = child.stdin.take().is_some_and(|mut i| i.write_all(text.as_bytes()).is_ok());
     let mut out = Vec::new();
     let limit = max as u64 + 5; // room for the status line
     let read = child.stdout.take().is_some_and(|o| o.take(limit).read_to_end(&mut out).is_ok());
@@ -526,7 +564,7 @@ fn fetch(url: &str, headers: &[String], body: Option<&str>, max: usize) -> Optio
 }
 
 /// Percent-encoding for a query value; spaces as "+", as OpenSubtitles asks.
-fn encode(s: &str) -> String {
+pub fn encode(s: &str) -> String {
     let mut out = String::new();
     for b in s.bytes() {
         match b {
@@ -643,9 +681,12 @@ fn cache_key(name: &Name) -> String {
 }
 
 /// FNV-1a: stable across Rust versions, unlike the standard hasher.
+pub fn fnv(key: &str) -> u64 {
+    key.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3))
+}
+
 fn cache_file(dir: &Path, key: &str) -> PathBuf {
-    let h = key.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));
-    dir.join(format!("{h:016x}.json"))
+    dir.join(format!("{:016x}.json", fnv(key)))
 }
 
 /// A new file next to `to`, so that renaming it into place is atomic.

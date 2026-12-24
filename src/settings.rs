@@ -25,6 +25,8 @@ pub struct Settings {
     pub last_check: i64,
     /// The folder open when Tidyfold last closed (for "Start in: last folder").
     pub last_folder: Option<PathBuf>,
+    /// The window's size when it last closed.
+    pub window: Option<(u32, u32)>,
     /// What the Settings window changes, kept together.
     pub prefs: Prefs,
 }
@@ -59,8 +61,25 @@ pub struct Prefs {
     pub player: bool,
     /// Continue videos where they were stopped.
     pub resume: bool,
+    /// Tidyfold Movies: list this computer's films (asked for on its first page).
+    pub local_films: bool,
+    /// Posters of films on servers.
+    pub posters: bool,
+    /// Start films with the 1080p copy instead of the 720p one.
+    pub high_quality: bool,
+    /// Load servers' films ahead, on disk.
+    pub read_ahead: bool,
     /// The Photos screen and its viewer. Off by default.
     pub photos: bool,
+    /// Let AI apps use Tidyfold's tools (see `mcp`). Off by default.
+    pub mcp: bool,
+    /// AI apps may read what's inside text files, not only names and sizes.
+    pub ai_read: bool,
+    /// AI apps may change files, and move them to the Trash, until these times.
+    pub ai_changes_until: i64,
+    pub ai_trash_until: i64,
+    /// Folders outside the home folder AI apps may use too.
+    pub ai_folders: Vec<PathBuf>,
 }
 
 impl Default for Prefs {
@@ -78,7 +97,16 @@ impl Default for Prefs {
             lock_minutes: 5,
             player: false,
             resume: true,
+            local_films: false,
+            posters: true,
+            high_quality: false,
+            read_ahead: true,
             photos: false,
+            mcp: false,
+            ai_read: false,
+            ai_changes_until: 0,
+            ai_trash_until: 0,
+            ai_folders: Vec::new(),
         }
     }
 }
@@ -115,6 +143,7 @@ impl Default for Settings {
             check_updates: true,
             last_check: 0,
             last_folder: None,
+            window: None,
             prefs: Prefs::default(),
         }
     }
@@ -187,7 +216,23 @@ impl Settings {
                 "empty_folder_days" => s.prefs.empty_days = v.parse().ok().filter(|n| (0..=36_500).contains(n)).unwrap_or(30),
                 "player" => s.prefs.player = yes,
                 "resume_videos" => s.prefs.resume = yes,
+                "posters" => s.prefs.posters = yes,
+                "high_quality" => s.prefs.high_quality = yes,
+                "local_films" => s.prefs.local_films = yes,
+                "read_ahead" => s.prefs.read_ahead = yes,
                 "photos" => s.prefs.photos = yes,
+                "ai_access" => s.prefs.mcp = yes,
+                "ai_reads_files" => s.prefs.ai_read = yes,
+                "ai_changes_until" => s.prefs.ai_changes_until = v.parse().unwrap_or(0),
+                "ai_trash_until" => s.prefs.ai_trash_until = v.parse().unwrap_or(0),
+                "ai_folder" if !v.is_empty() => s.prefs.ai_folders.push(unescape(v)),
+                "window" => {
+                    s.window =
+                        v.split_once('x').and_then(|(w, h)| Some((w.trim().parse().ok()?, h.trim().parse().ok()?))).filter(|(w, h)| {
+                            // Sizes no screen has would open a window nobody can reach.
+                            (400..=16_000).contains(w) && (300..=16_000).contains(h)
+                        })
+                }
                 "safe_lock_minutes" => s.prefs.lock_minutes = v.parse().ok().filter(|n| (1..=1440).contains(n)).unwrap_or(5),
                 _ => {}
             }
@@ -196,7 +241,7 @@ impl Settings {
     }
 
     pub fn to_text(&self) -> String {
-        let mut out = String::from("# Tidyfold settings. Safe to edit while Tidyfold is closed.\n");
+        let mut out = format!("# {0} settings. Safe to edit while {0} is closed.\n", crate::APP_NAME);
         out += &format!("view = {}\n", if self.grid { "grid" } else { "list" });
         out += &format!("sort = {}\n", sort_key(self.sort));
         out += &format!("ascending = {}\n", self.ascending);
@@ -228,7 +273,21 @@ impl Settings {
         out += &format!("safe_lock_minutes = {}\n", p.lock_minutes);
         out += &format!("player = {}\n", p.player);
         out += &format!("resume_videos = {}\n", p.resume);
+        out += &format!("read_ahead = {}\n", p.read_ahead);
+        out += &format!("posters = {}\n", p.posters);
+        out += &format!("high_quality = {}\n", p.high_quality);
+        out += &format!("local_films = {}\n", p.local_films);
         out += &format!("photos = {}\n", p.photos);
+        out += &format!("ai_access = {}\n", p.mcp);
+        out += &format!("ai_reads_files = {}\n", p.ai_read);
+        out += &format!("ai_changes_until = {}\n", p.ai_changes_until);
+        out += &format!("ai_trash_until = {}\n", p.ai_trash_until);
+        for f in &p.ai_folders {
+            out += &format!("ai_folder = {}\n", escape(f));
+        }
+        if let Some((w, h)) = self.window {
+            out += &format!("window = {w}x{h}\n");
+        }
         if let Some(f) = &self.last_folder {
             out += &format!("last_folder = {}\n", escape(f));
         }
@@ -320,7 +379,7 @@ fn file() -> Option<PathBuf> {
             .unwrap_or_else(|| crate::places::home().join(".config"))
             .join("tidyfold")
     };
-    Some(dir.join("settings.conf"))
+    Some(dir.join(crate::SETTINGS_FILE))
 }
 
 #[cfg(test)]
@@ -342,6 +401,7 @@ mod tests {
             check_updates: false,
             last_check: 1_798_070_700,
             last_folder: Some(PathBuf::from("/home/a/My Work")),
+            window: Some((1400, 900)),
             prefs: Prefs {
                 look: Look::Dark,
                 text_size: 2,
@@ -355,7 +415,16 @@ mod tests {
                 lock_minutes: 15,
                 player: true,
                 resume: false,
+                local_films: true,
+                posters: false,
+                high_quality: true,
+                read_ahead: false,
                 photos: true,
+                mcp: true,
+                ai_read: true,
+                ai_changes_until: 1_798_070_700,
+                ai_trash_until: 5,
+                ai_folders: vec![PathBuf::from("/media/Work = 1")],
             },
         };
         assert_eq!(Settings::parse(&s.to_text()), s);

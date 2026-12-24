@@ -21,6 +21,15 @@ impl Trashed {
         self.stored.is_some()
     }
 
+    /// Where it was, the file in the Trash and its .trashinfo, to write down for a later Undo.
+    pub fn parts(&self) -> (&Path, Option<&Path>, Option<&Path>) {
+        (&self.from, self.stored.as_deref(), self.info.as_deref())
+    }
+
+    pub fn from_parts(from: PathBuf, stored: Option<PathBuf>, info: Option<PathBuf>) -> Trashed {
+        Trashed { from, stored, info }
+    }
+
     /// Puts it back where it was. Refuses to overwrite a file that took its place.
     pub fn restore(&self) -> Result<(), String> {
         let Some(stored) = &self.stored else {
@@ -183,7 +192,8 @@ mod imp {
         let home_trash = data.join("Trash");
         // The home Trash if the file is on the same drive; otherwise `.Trash-<uid>` at the top of its drive
         // (moving across drives would mean copying everything).
-        let same_drive = |p: &Path| fs::metadata(p).is_ok_and(|m| m.dev() == dev);
+        // A folder that isn't made yet will be on the drive of the nearest one that is.
+        let same_drive = |p: &Path| p.ancestors().find_map(|a| fs::metadata(a).ok()).is_some_and(|m| m.dev() == dev);
         // On another drive the spec stores the path relative to that drive's top.
         let mut top_dir = None;
         let dir = if same_drive(&data) || same_drive(&home) {

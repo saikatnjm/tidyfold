@@ -46,6 +46,9 @@ pub enum Section {
     OldDownloads,
     OldScreenshots,
     EmptyFolders,
+    Caches,
+    Installers,
+    BrokenLinks,
 }
 
 impl Section {
@@ -56,10 +59,22 @@ impl Section {
             Section::OldDownloads => icons::Mark::Download,
             Section::OldScreenshots => icons::Mark::Screenshot,
             Section::EmptyFolders => icons::Mark::Folder,
+            Section::Caches => icons::Mark::Clock,
+            Section::Installers => icons::Mark::Box,
+            Section::BrokenLinks => icons::Mark::Document,
         }
     }
 
-    const ALL: [Section; 5] = [Section::Duplicates, Section::Large, Section::OldDownloads, Section::OldScreenshots, Section::EmptyFolders];
+    const ALL: [Section; 8] = [
+        Section::Duplicates,
+        Section::Large,
+        Section::Caches,
+        Section::OldDownloads,
+        Section::Installers,
+        Section::OldScreenshots,
+        Section::EmptyFolders,
+        Section::BrokenLinks,
+    ];
 
     fn title(self) -> &'static str {
         match self {
@@ -68,6 +83,9 @@ impl Section {
             Section::OldDownloads => "Old downloads",
             Section::OldScreenshots => "Old screenshots",
             Section::EmptyFolders => "Empty folders",
+            Section::Caches => "App caches",
+            Section::Installers => "Leftover installers",
+            Section::BrokenLinks => "Broken shortcuts",
         }
     }
 
@@ -79,6 +97,9 @@ impl Section {
             Section::OldDownloads => format!("In Downloads, untouched for {}", days(l.download_days)),
             Section::OldScreenshots => format!("Screenshots older than {}", days(l.shot_days)),
             Section::EmptyFolders => format!("Nothing inside, untouched for {}. They free no space, just clutter", days(l.empty_days)),
+            Section::Caches => "Files apps keep to be faster, and make again when needed. Hover one to see what it is".into(),
+            Section::Installers => "Setup files of apps you already have".into(),
+            Section::BrokenLinks => "Shortcuts to files that are gone".into(),
         }
     }
 
@@ -89,6 +110,9 @@ impl Section {
             Section::OldDownloads => Color32::from_rgb(0xc9, 0x8a, 0x2e),
             Section::OldScreenshots => theme::kind_color(Kind::Image),
             Section::EmptyFolders => theme::kind_color(Kind::Folder),
+            Section::Caches => theme::kind_color(Kind::Document),
+            Section::Installers => theme::kind_color(Kind::App),
+            Section::BrokenLinks => theme::kind_color(Kind::Other),
         }
     }
 }
@@ -100,6 +124,10 @@ pub struct Clean {
     old_downloads: Vec<FileRec>,
     old_shots: Vec<FileRec>,
     empty: Vec<FileRec>,
+    broken: Vec<FileRec>,
+    /// Caches and leftover installers, found in the background (None: still looking).
+    junk: Option<crate::junk::Found>,
+    junk_rx: Option<Receiver<crate::junk::Found>>,
     dupes: Option<Vec<Vec<FileRec>>>,
     dupes_rx: Option<Receiver<Vec<Vec<FileRec>>>>,
     stop: Arc<AtomicBool>,
@@ -112,6 +140,8 @@ pub struct Clean {
     /// Set after Undo: the lists may be missing files that came back.
     pub stale: bool,
     pub reveal: Option<PathBuf>,
+    /// "See what's taking up space" was clicked.
+    pub map: bool,
     /// The row clicked last: shown in the preview panel and in Quick Look.
     pub focus: Option<PathBuf>,
     /// Scroll the focused row into view on the next frame (after the arrow keys moved it).
@@ -128,6 +158,21 @@ impl Clean {
         // Never duplicates inside a project or an app (they may be parts it needs), nor files
         // we can't remove.
         let files: Vec<FileRec> = idx.files.iter().filter(|f| idx.loose(f)).cloned().collect();
+        let (junk_tx, junk_rx) = channel();
+        {
+            // Only the installers matter here, so the thread needn't hold the whole index.
+            let some = Index {
+                files: idx.files.iter().filter(|f| f.kind == Kind::App || crate::kinds::ext(&f.path) == "dmg").cloned().collect(),
+                projects: idx.projects.clone(),
+                locked: idx.locked.clone(),
+                ..Default::default()
+            };
+            let (stop, ctx) = (stop.clone(), ctx.clone());
+            std::thread::spawn(move || {
+                let _ = junk_tx.send(crate::junk::find(&some, &crate::places::home(), &stop));
+                ctx.request_repaint();
+            });
+        }
         let (stop2, ctx) = (stop.clone(), ctx.clone());
         // Hashing reads files, so it runs on its own thread, only when Clean is opened.
         std::thread::spawn(move || {
@@ -150,6 +195,9 @@ impl Clean {
                     .cloned()
                     .collect()
             },
+            broken: owned(idx.broken.iter().collect()),
+            junk: None,
+            junk_rx: Some(junk_rx),
             dupes: None,
             dupes_rx: Some(rx),
             stop,
@@ -159,6 +207,7 @@ impl Clean {
             open: None,
             stale: false,
             reveal: None,
+            map: false,
             focus: None,
             scroll_focus: false,
         }
@@ -168,12 +217,16 @@ impl Clean {
     pub fn carry_over(&mut self, old: Clean) {
         self.open = old.open;
         self.focus = old.focus.filter(|f| f.exists());
-        self.checked = old.checked.into_iter().filter(|p| p.exists()).collect();
+        self.checked = old.checked.into_iter().filter(|p| std::fs::symlink_metadata(p).is_ok()).collect();
         self.kept = old.kept;
         self.chosen = old.chosen;
     }
 
     pub fn poll(&mut self) {
+        if let Some(found) = self.junk_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            self.junk_rx = None;
+            self.junk = Some(found);
+        }
         if let Some(sets) = self.dupes_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
             self.dupes_rx = None;
             let mut sets = sets;
@@ -200,7 +253,7 @@ impl Clean {
     }
 
     pub fn ready(&self) -> bool {
-        self.dupes.is_some()
+        self.dupes.is_some() && self.junk.is_some()
     }
 
     /// The files a section suggests (for duplicates: the extra copies only).
@@ -211,6 +264,9 @@ impl Clean {
             Section::OldDownloads => self.old_downloads.iter().collect(),
             Section::OldScreenshots => self.old_shots.iter().collect(),
             Section::EmptyFolders => self.empty.iter().collect(),
+            Section::Caches => self.junk.iter().flat_map(|j| &j.caches).collect(),
+            Section::Installers => self.junk.iter().flat_map(|j| &j.installers).collect(),
+            Section::BrokenLinks => self.broken.iter().collect(),
         }
     }
 
@@ -265,6 +321,11 @@ impl Clean {
         self.old_downloads.retain(|f| !hit(f));
         self.old_shots.retain(|f| !hit(f));
         self.empty.retain(|f| !hit(f));
+        self.broken.retain(|f| !hit(f));
+        if let Some(j) = &mut self.junk {
+            j.caches.retain(|f| !hit(f));
+            j.installers.retain(|f| !hit(f));
+        }
         if let Some(sets) = &mut self.dupes {
             for s in sets.iter_mut() {
                 s.retain(|f| !hit(f));
@@ -329,7 +390,9 @@ impl Clean {
                                     // A folder that was empty at the scan may have files now: only
                                     // empty ones go (checked here, once, not every frame).
                                     let still_empty = |f: &&FileRec| {
-                                        f.kind != Kind::Folder || std::fs::read_dir(&f.path).is_ok_and(|mut r| r.next().is_none())
+                                        f.kind != Kind::Folder
+                                            || f.size > 0
+                                            || std::fs::read_dir(&f.path).is_ok_and(|mut r| r.next().is_none())
                                     };
                                     go = Some(self.to_trash(true).into_iter().filter(still_empty).map(|f| f.path.clone()).collect());
                                 }
@@ -362,6 +425,10 @@ impl Clean {
                 ui.add_space(12.0);
                 storage_bar(ui, p, total, free, if self.ready() { self.reclaimable() } else { 0 });
             }
+            ui.add_space(8.0);
+            if ui.button("See what's taking up space").on_hover_text("A map of your files, biggest boxes first").clicked() {
+                self.map = true;
+            }
             ui.add_space(14.0);
             for s in Section::ALL {
                 self.card(ui, p, s, thumbs);
@@ -374,7 +441,11 @@ impl Clean {
 
     fn card(&mut self, ui: &mut egui::Ui, p: &Pal, s: Section, thumbs: &mut Thumbs) {
         let (count, total) = self.files(s).iter().fold((0, 0), |(n, b), f| (n + 1, b + f.size));
-        let loading = s == Section::Duplicates && !self.ready();
+        let loading = match s {
+            Section::Duplicates => self.dupes.is_none(),
+            Section::Caches | Section::Installers => self.junk.is_none(),
+            _ => false,
+        };
         let open = self.open == Some(s);
         Frame::new()
             .fill(p.card)
@@ -411,6 +482,10 @@ impl Clean {
                     "None".into()
                 } else if s == Section::EmptyFolders {
                     crate::app::count(count, "folder")
+                } else if s == Section::BrokenLinks {
+                    crate::app::count(count, "shortcut")
+                } else if s == Section::Caches {
+                    format!("{} · {}", crate::app::count(count, "app"), time::size(total))
                 } else {
                     format!("{} · {}", crate::app::count(count, "file"), time::size(total))
                 };
@@ -530,9 +605,10 @@ impl Clean {
             }
             let name = crate::app::file_name(&f.path);
             let folder = f.path.parent().map(friendly_folder).unwrap_or_default();
+            let what = self.junk.as_ref().and_then(|j| j.what.get(&f.path)).map(|w| format!("{w}\n")).unwrap_or_default();
             let resp = ui
                 .add(egui::Label::new(RichText::new(&name)).truncate().sense(Sense::click()))
-                .on_hover_text(format!("{}\nClick to preview · Space for Quick Look · double-click to open", f.path.display()));
+                .on_hover_text(format!("{what}{}\nClick to preview · Space for Quick Look · double-click to open", f.path.display()));
             if resp.clicked() || icon.clicked() {
                 self.focus = Some(f.path.clone());
             }
@@ -572,7 +648,7 @@ impl Clean {
                 keep_clicked = true;
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let size = if f.kind == Kind::Folder { "Empty".to_string() } else { time::size(f.size) };
+                let size = if f.kind == Kind::Folder && f.size == 0 { "Empty".to_string() } else { time::size(f.size) };
                 ui.add_sized([74.0, 20.0], egui::Label::new(RichText::new(size).color(p.muted)));
                 ui.add_sized([96.0, 20.0], egui::Label::new(RichText::new(time::ago(f.modified, now)).color(p.muted)));
                 ui.add(egui::Label::new(RichText::new(folder).color(p.muted).size(12.0)).truncate());
@@ -681,6 +757,9 @@ mod tests {
             old_downloads: vec![rec("/h/Downloads/a.zip", 5)],
             old_shots: Vec::new(),
             empty: Vec::new(),
+            broken: Vec::new(),
+            junk: Some(Default::default()),
+            junk_rx: None,
             dupes: Some(dupes),
             dupes_rx: None,
             stop: Arc::new(AtomicBool::new(false)),
@@ -690,6 +769,7 @@ mod tests {
             open: None,
             stale: false,
             reveal: None,
+            map: false,
             focus: None,
             scroll_focus: false,
         }

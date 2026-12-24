@@ -1,5 +1,6 @@
 //! One walk over the home folder, made in the background, that feeds both the category views
-//! (Images, Videos…) and the Clean suggestions. Kept in memory only: nothing is written to disk.
+//! (Images, Videos…) and the Clean suggestions. Names, sizes and dates are also kept in one private
+//! file on this computer, so search works the moment the window opens; `live` keeps it all current.
 use crate::kinds::{self, Kind};
 use std::collections::HashMap;
 use std::fs::File;
@@ -26,6 +27,109 @@ pub struct Index {
     pub projects: std::collections::HashSet<PathBuf>,
     /// Folders we can't remove files from (another user's, read-only): Clean skips them all.
     pub locked: std::collections::HashSet<PathBuf>,
+    /// Every folder walked, for search and for watching (see `live`).
+    pub dirs: Vec<FileRec>,
+    /// Links whose target is gone.
+    pub broken: Vec<FileRec>,
+}
+
+/// What changed in some folders since the index was made (see `live`).
+#[derive(Default)]
+pub struct Patch {
+    /// Folders something changed in, whether the index covers them or not.
+    pub touched: Vec<PathBuf>,
+    /// Folders read again: the files right inside them are replaced by `found`'s.
+    pub reread: std::collections::HashSet<PathBuf>,
+    /// Folders that were moved or deleted.
+    pub gone: Vec<PathBuf>,
+    pub found: Index,
+    /// Too much happened at once to follow: only a new walk will do.
+    pub lost: bool,
+}
+
+/// The saved index's first line; a different version is ignored and made again.
+const SAVED: &[u8] = b"tidyfold-index 1\n";
+
+impl Index {
+    /// Brings the index up to date with a patch.
+    pub fn apply(&mut self, patch: Patch) {
+        let gone = |p: &Path| patch.gone.iter().any(|g| p.starts_with(g));
+        let new: std::collections::HashSet<&Path> = patch.found.dirs.iter().map(|d| d.path.as_path()).collect();
+        self.files.retain(|f| !gone(&f.path) && f.path.parent().is_none_or(|d| !patch.reread.contains(d) && !new.contains(d)));
+        self.files.extend(patch.found.files);
+        self.dirs.retain(|d| !gone(&d.path) && !new.contains(d.path.as_path()));
+        self.dirs.extend(patch.found.dirs);
+        self.empty_dirs.retain(|d| !gone(&d.path) && !patch.reread.contains(&d.path));
+        self.broken.retain(|f| !gone(&f.path) && std::fs::symlink_metadata(&f.path).is_ok());
+        self.projects.extend(patch.found.projects);
+        self.locked.extend(patch.found.locked);
+    }
+
+    /// Writes names, sizes and dates to `to`, readable only by this user.
+    pub fn save(&self, to: &Path) -> std::io::Result<()> {
+        use std::io::Write;
+        if let Some(dir) = to.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        // Two windows may save at once: each writes its own file and the last one wins whole.
+        let tmp = to.with_extension(format!("{}.tmp", std::process::id()));
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
+        let written = (|| {
+            let mut out = std::io::BufWriter::new(opts.open(&tmp)?);
+            out.write_all(SAVED)?;
+            for (mark, f) in self.files.iter().map(|f| (b'F', f)).chain(self.dirs.iter().map(|d| (b'D', d))) {
+                #[cfg(unix)]
+                let path = std::os::unix::ffi::OsStrExt::as_bytes(f.path.as_os_str());
+                #[cfg(not(unix))]
+                let path = f.path.to_string_lossy();
+                #[cfg(not(unix))]
+                let path = path.as_bytes();
+                out.write_all(&[mark])?;
+                out.write_all(&f.size.to_le_bytes())?;
+                out.write_all(&f.modified.to_le_bytes())?;
+                out.write_all(&(path.len() as u32).to_le_bytes())?;
+                out.write_all(path)?;
+            }
+            out.flush()?;
+            std::fs::rename(&tmp, to)
+        })();
+        if written.is_err() {
+            let _ = std::fs::remove_file(&tmp);
+        }
+        written
+    }
+
+    /// The index as it was last saved: good enough to search while the new walk runs. Damaged or
+    /// made for another home folder, it's left alone and None comes back.
+    pub fn load(from: &Path, roots: &[PathBuf]) -> Option<Index> {
+        let data = std::fs::read(from).ok()?;
+        let mut rest = data.strip_prefix(SAVED)?;
+        let mut idx = Index::default();
+        while !rest.is_empty() {
+            let (head, tail) = rest.split_at_checked(21)?;
+            let len = u32::from_le_bytes(head[17..21].try_into().ok()?) as usize;
+            let (path, next) = tail.split_at_checked(len)?;
+            rest = next;
+            #[cfg(unix)]
+            let path = PathBuf::from(<std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(path));
+            #[cfg(not(unix))]
+            let path = PathBuf::from(std::str::from_utf8(path).ok()?);
+            if !roots.iter().any(|r| path.starts_with(r)) {
+                return None;
+            }
+            let size = u64::from_le_bytes(head[1..9].try_into().ok()?);
+            let modified = i64::from_le_bytes(head[9..17].try_into().ok()?);
+            match head[0] {
+                b'F' => idx.files.push(FileRec { kind: kinds::of_sized(&path, size), size, modified, path }),
+                b'D' => idx.dirs.push(FileRec { kind: Kind::Folder, size, modified, path }),
+                _ => return None,
+            }
+        }
+        Some(idx)
+    }
 }
 
 impl Index {
@@ -127,7 +231,7 @@ const PACKAGES: &[&str] = &[
     "vmwarevm",
 ];
 
-fn skip_dir(name: &str) -> bool {
+pub fn skip_dir(name: &str) -> bool {
     let package = name.rsplit_once('.').is_some_and(|(_, ext)| PACKAGES.iter().any(|p| ext.eq_ignore_ascii_case(p)));
     name.starts_with('.') || package || SKIP.contains(&name)
 }
@@ -158,6 +262,7 @@ pub fn build(roots: &[PathBuf], seen: &AtomicU64, stop: &AtomicBool) -> Index {
     let mut files = Vec::new();
     let mut empty_dirs = Vec::new();
     let (mut projects, mut locked) = (std::collections::HashSet::new(), std::collections::HashSet::new());
+    let (mut dirs, mut broken) = (Vec::new(), Vec::new());
     // Each folder carries whether it sits inside a project or app (see MARKERS).
     let mut stack: Vec<(PathBuf, bool)> = roots.iter().map(|r| (r.clone(), false)).collect();
     while let Some((dir, inside)) = stack.pop() {
@@ -169,6 +274,8 @@ pub fn build(roots: &[PathBuf], seen: &AtomicU64, stop: &AtomicBool) -> Index {
         };
         let entries: Vec<_> = read.flatten().collect();
         let any = !entries.is_empty();
+        let changed = std::fs::symlink_metadata(&dir).and_then(|m| m.modified()).map(crate::time::unix).unwrap_or(0);
+        dirs.push(FileRec { path: dir.clone(), size: 0, modified: changed, kind: Kind::Folder });
         // A marker right in a root (a stray ~/package.json, a dotfiles ~/.git) doesn't make the
         // whole home folder a project.
         let is_root = roots.contains(&dir);
@@ -199,6 +306,9 @@ pub fn build(roots: &[PathBuf], seen: &AtomicU64, stop: &AtomicBool) -> Index {
                     path,
                 });
                 seen.fetch_add(1, Ordering::Relaxed);
+            } else if ft.is_symlink() && !inside && !name.starts_with('.') && dangling(&e.path()) {
+                let modified = e.metadata().and_then(|m| m.modified()).map(crate::time::unix).unwrap_or(0);
+                broken.push(FileRec { path: e.path(), size: 0, modified, kind: Kind::Other });
             }
         }
         let top = roots.iter().any(|r| dir == *r || dir.parent() == Some(r.as_path()));
@@ -217,7 +327,33 @@ pub fn build(roots: &[PathBuf], seen: &AtomicU64, stop: &AtomicBool) -> Index {
     }
     empty_dirs.retain(|d| per_parent.get(d.path.parent().unwrap_or(&d.path)).is_some_and(|&n| n < LAYOUT));
     files.shrink_to_fit();
-    Index { files, empty_dirs, projects, locked }
+    Index { files, empty_dirs, projects, locked, dirs, broken }
+}
+
+/// A link that leads nowhere. One to a drive that isn't plugged in right now isn't broken.
+fn dangling(link: &Path) -> bool {
+    let Ok(to) = std::fs::read_link(link) else { return false };
+    let to = link.parent().unwrap_or(link).join(to);
+    let away = ["/media", "/run/media", "/mnt", "/Volumes", "/net"].iter().any(|d| to.starts_with(d));
+    !away && std::fs::metadata(link).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+}
+
+/// The files right inside `dir` (no deeper), as `build` would list them, and its subfolders.
+pub fn read_dir(dir: &Path) -> Option<(Vec<FileRec>, Vec<PathBuf>)> {
+    let (mut files, mut dirs) = (Vec::new(), Vec::new());
+    for e in std::fs::read_dir(dir).ok()?.flatten() {
+        let (Ok(ft), name) = (e.file_type(), e.file_name()) else { continue };
+        let name = name.to_string_lossy();
+        if ft.is_dir() && !skip_dir(&name) {
+            dirs.push(e.path());
+        } else if ft.is_file() && !name.starts_with('.') {
+            let Ok(m) = e.metadata() else { continue };
+            let path = e.path();
+            let modified = m.modified().map(crate::time::unix).unwrap_or(0);
+            files.push(FileRec { kind: kinds::of_sized(&path, m.len()), size: m.len(), modified, path });
+        }
+    }
+    Some((files, dirs))
 }
 
 impl Index {
@@ -466,6 +602,51 @@ mod tests {
         assert_eq!(idx.of_kind(Kind::Image).len(), 1);
         assert_eq!(idx.of_kind(Kind::Audio)[0].path, d.join("song.mp3"));
         fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn saves_loads_and_patches() {
+        let d = crate::fsops::tests::scratch("index-save");
+        let (home, file) = (d.join("home"), d.join("index"));
+        std::fs::create_dir_all(home.join("a/b")).unwrap();
+        std::fs::write(home.join("a/one.txt"), "1").unwrap();
+        std::fs::write(home.join("a/b/two.txt"), "22").unwrap();
+        let mut idx = index_of(&home);
+        idx.save(&file).unwrap();
+        let back = Index::load(&file, std::slice::from_ref(&home)).unwrap();
+        assert_eq!((back.files.len(), back.dirs.len()), (2, 3));
+        assert!(Index::load(&file, &[d.join("other")]).is_none(), "another home");
+        let whole = std::fs::read(&file).unwrap();
+        std::fs::write(&file, &whole[..whole.len() - 3]).unwrap();
+        assert!(Index::load(&file, std::slice::from_ref(&home)).is_none(), "cut short");
+
+        // one.txt was replaced by three.txt, and b went away.
+        std::fs::remove_file(home.join("a/one.txt")).unwrap();
+        std::fs::write(home.join("a/three.txt"), "333").unwrap();
+        std::fs::remove_dir_all(home.join("a/b")).unwrap();
+        let (files, _) = read_dir(&home.join("a")).unwrap();
+        idx.apply(Patch {
+            reread: [home.join("a")].into(),
+            gone: vec![home.join("a/b")],
+            found: Index { files, ..Default::default() },
+            ..Default::default()
+        });
+        assert_eq!(idx.files.iter().map(|f| f.path.clone()).collect::<Vec<_>>(), vec![home.join("a/three.txt")]);
+        assert_eq!(idx.dirs.len(), 2);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn finds_links_that_lead_nowhere() {
+        let d = crate::fsops::tests::scratch("dangling");
+        std::fs::write(d.join("real"), "x").unwrap();
+        std::os::unix::fs::symlink(d.join("real"), d.join("good")).unwrap();
+        std::os::unix::fs::symlink("nowhere", d.join("bad")).unwrap();
+        std::os::unix::fs::symlink("/media/usb-stick/x", d.join("unplugged")).unwrap();
+        let idx = index_of(&d);
+        assert_eq!(idx.broken.iter().map(|f| f.path.clone()).collect::<Vec<_>>(), vec![d.join("bad")]);
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]

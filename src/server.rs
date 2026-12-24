@@ -33,6 +33,8 @@ pub struct Item {
     pub url: String,
     pub dir: bool,
     pub size: Option<u64>,
+    /// When it was put there, by the server's clock; 0 when it doesn't say.
+    pub added: i64,
 }
 
 const MAX_BODY: usize = 20 * 1024 * 1024;
@@ -319,7 +321,8 @@ fn fetch(start: &Url, login: Option<(&str, &str)>, max_secs: u32) -> Result<(Url
         }
         match answer.code {
             200..=299 => {
-                let items = html_items(&url, &String::from_utf8_lossy(&answer.body)).ok_or(Fail::NotAList)?;
+                let page = String::from_utf8_lossy(&answer.body);
+                let items = html_items(&url, &page).or_else(|| portal_items(&page)).ok_or(Fail::NotAList)?;
                 return Ok((url, items));
             }
             300..=399 => {
@@ -415,6 +418,65 @@ pub fn list(server: &Server, url: &str) -> Result<Vec<Item>, String> {
     fetch(&url, login, 30).map(|(_, items)| items).map_err(|e| e.say())
 }
 
+/// A small file from a server, such as a poster (blocking).
+pub fn get(server: &Server, url: &str, max_secs: u32) -> Option<Vec<u8>> {
+    let url = Url::parse(url)?;
+    let ours = Url::parse(&server.url).is_some_and(|root| root.trusts(&url));
+    let login = Some((server.user.as_str(), server.password.as_str())).filter(|(u, p)| ours && !(u.is_empty() && p.is_empty()));
+    let answer = curl(&config(&url.text(), login, max_secs)).ok()?;
+    (url.scheme == "ftp" || (200..300).contains(&answer.code)).then_some(answer.body)
+}
+
+/// curl's settings for part of a file. No time limit: a film is read for hours.
+fn part(url: &str, user: &str, password: &str, range: &str) -> Option<String> {
+    let url = Url::parse(url)?;
+    let login = (!(user.is_empty() && password.is_empty())).then_some((user, password));
+    // The later of two settings counts.
+    Some(
+        config(&url.text(), login, 0).replace("compressed\n", "").replace(&format!("max-filesize = {MAX_BODY}\n"), "")
+            + &format!("range = \"{range}\"\nfail\nlocation\nspeed-limit = 1\nspeed-time = 20\nwrite-out = \"\"\n"),
+    )
+}
+
+fn start_curl(config: &str) -> Option<std::process::Child> {
+    let mut c = Command::new(if cfg!(windows) { "curl.exe" } else { "curl" });
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0800_0000);
+    c.args(["-q", "-K", "-"]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+    let mut child = c.spawn().ok()?;
+    child.stdin.take()?.write_all(config.as_bytes()).ok()?;
+    Some(child)
+}
+
+/// A file's size, if the server can also send it from the middle (blocking).
+pub fn size(url: &str, user: &str, password: &str) -> Option<u64> {
+    let ftp = Url::parse(url)?.scheme == "ftp";
+    let mut c = part(url, user, password, "0-0")? + "max-time = 15\n";
+    // FTP has no headers of its own; curl writes the size as if it had.
+    c += if ftp { "head\n" } else { "dump-header = \"-\"\n" };
+    if ftp {
+        c = c.replace("range = \"0-0\"\n", "");
+    }
+    let mut child = start_curl(&c)?;
+    let mut out = Vec::new();
+    let _ = child.stdout.take()?.take(64 * 1024).read_to_end(&mut out);
+    let _ = child.kill();
+    let _ = child.wait();
+    total(&String::from_utf8_lossy(&out), ftp)
+}
+
+fn total(headers: &str, ftp: bool) -> Option<u64> {
+    let name = if ftp { "content-length:" } else { "content-range:" };
+    // After redirects there are several sets of headers: the last counts.
+    let line = headers.lines().rev().find(|l| l.get(..name.len()).is_some_and(|n| n.eq_ignore_ascii_case(name)))?;
+    line[name.len()..].rsplit('/').next()?.trim().parse().ok()
+}
+
+/// Starts reading a file from the byte `at`; the bytes come from the child's standard output.
+pub fn stream(url: &str, user: &str, password: &str, at: u64) -> Option<std::process::Child> {
+    start_curl(&part(url, user, password, &format!("{at}-"))?)
+}
+
 /// The address with name and password in it, for the player inside this program. Never for a
 /// command line. Addresses elsewhere than the server get no password.
 pub fn play_url(server: &Server, url: &str) -> String {
@@ -492,6 +554,60 @@ fn natural(a: &str, b: &str) -> Ordering {
 // ---------------------------------------------------------------------------------------------
 // FTP listings
 
+const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/// The first date in a listing's line, however the server writes it: `2026-04-10 23:20`,
+/// `10-Apr-2026 23:20`, `Apr 10 2026`, `Apr 10 23:20` (the last one there was), `04-10-26 11:20PM`.
+fn when(text: &str, now: i64) -> i64 {
+    let w: Vec<&str> = text.split_whitespace().collect();
+    let month = |s: &str| MONTHS.iter().position(|m| m.eq_ignore_ascii_case(s)).map(|i| i as i64 + 1);
+    let clock = |s: Option<&&str>, next: Option<&&str>| -> i64 {
+        let Some((h, m)) = s.and_then(|s| s.split_once(':')) else { return 0 };
+        let (Ok(mut h), Some(Ok(min))) = (h.parse::<i64>(), m.get(..2).map(str::parse::<i64>)) else { return 0 };
+        let half = if m.len() > 2 { &m[m.len().min(2)..] } else { next.map_or("", |n| *n) }.to_ascii_uppercase();
+        if half == "PM" && h < 12 {
+            h += 12;
+        } else if half == "AM" && h == 12 {
+            h = 0;
+        }
+        h.clamp(0, 23) * 3600 + min.clamp(0, 59) * 60
+    };
+    let make = |y: i64, m: i64, d: i64, time: i64| {
+        let y = if (0..70).contains(&y) { y + 2000 } else { y };
+        let ok = (1980..2200).contains(&y) && (1..=12).contains(&m) && (1..=31).contains(&d);
+        ok.then(|| crate::time::days(y, m as u32, d as u32) * 86_400 + time)
+    };
+    for (i, one) in w.iter().enumerate() {
+        let at = |n: usize| w.get(i + n);
+        let parts: Vec<&str> = one.split(['-', '/']).collect();
+        let found = if let [a, b, c] = parts[..] {
+            let n = |s: &str| s.parse::<i64>().ok();
+            let time = clock(at(1), at(2));
+            match (n(a), n(b), month(b), n(c)) {
+                (Some(y), Some(m), _, Some(d)) if a.len() == 4 => make(y, m, d, time),
+                (Some(d), _, Some(m), Some(y)) => make(y, m, d, time),
+                (Some(m), Some(d), _, Some(y)) => make(y, m, d, time),
+                _ => None,
+            }
+        } else if let (Some(m), Some(Ok(d)), Some(last)) = (month(one), at(1).map(|d| d.parse::<i64>()), at(2)) {
+            if last.contains(':') {
+                let year = crate::time::civil(now.div_euclid(86_400)).0;
+                let time = clock(Some(last), None);
+                // Without a year it is within the last one; a day's grace for clocks that differ.
+                make(year, m, d, time).filter(|t| *t <= now + 86_400).or_else(|| make(year - 1, m, d, time))
+            } else {
+                last.parse().ok().filter(|_| last.len() == 4).and_then(|y| make(y, m, d, 0))
+            }
+        } else {
+            None
+        };
+        if let Some(t) = found {
+            return t;
+        }
+    }
+    0
+}
+
 /// The next word and what follows it.
 fn word(s: &str) -> Option<(&str, &str)> {
     let s = s.trim_start();
@@ -505,7 +621,6 @@ fn unix_line(line: &str) -> Option<(&str, bool, Option<u64>)> {
     if mode.len() < 10 {
         return None;
     }
-    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     let mut before = "";
     // the date marks where the name starts: some servers leave out the group
     while let Some((w, after)) = word(rest) {
@@ -546,6 +661,7 @@ fn dos_line(line: &str) -> Option<(&str, bool, Option<u64>)> {
 fn ftp_items(folder: &Url, text: &str) -> Option<Vec<Item>> {
     let mut items = Vec::new();
     let (mut lines, mut understood) = (0, 0);
+    let now = crate::time::now();
     for line in text.lines().map(|l| l.trim_end_matches('\r')) {
         if line.trim().is_empty() || line.starts_with("total ") {
             continue;
@@ -557,7 +673,7 @@ fn ftp_items(folder: &Url, text: &str) -> Option<Vec<Item>> {
             continue;
         }
         let url = format!("{}{}{}", folder.text(), encode(name.as_bytes(), "!$'()*+,=:@&"), if dir { "/" } else { "" });
-        items.push(Item { name: shown(name.as_bytes()), url, dir, size: size.filter(|_| !dir) });
+        items.push(Item { name: shown(name.as_bytes()), url, dir, size: size.filter(|_| !dir), added: when(line, now) });
     }
     (lines == 0 || understood > 0).then(|| tidy(items))
 }
@@ -679,7 +795,7 @@ fn child(folder: &Url, link: &str) -> Option<Item> {
     let dir = target.path.ends_with('/');
     let part = target.path.trim_end_matches('/').rsplit('/').next()?;
     let url = format!("{}{part}{}", folder.text(), if dir { "/" } else { "" });
-    Some(Item { name: shown(name), url, dir, size: None })
+    Some(Item { name: shown(name), url, dir, size: None, added: 0 })
 }
 
 /// "1234", "1.4G", "12 KB" (with the unit as the next word)
@@ -701,8 +817,8 @@ fn size_of(number: &str, next: Option<&str>) -> Option<u64> {
     Some((n * 1024f64.powi(power)) as u64)
 }
 
-/// The size in the rest of a link's row: the word after the time of day.
-fn size_after(row: &str) -> Option<u64> {
+/// A piece of a page without its tags.
+fn plain(row: &str) -> String {
     let mut text = String::new();
     let mut tag = false;
     for c in row.chars() {
@@ -716,7 +832,11 @@ fn size_after(row: &str) -> Option<u64> {
             _ => {}
         }
     }
-    let text = entities(&text);
+    entities(&text)
+}
+
+/// The size in the rest of a link's row: the word after the time of day.
+fn size_after(text: &str) -> Option<u64> {
     let mut words = text.split_whitespace().skip_while(|w| !w.contains(':')).skip(1);
     let number = words.next()?;
     size_of(number, words.next())
@@ -732,24 +852,53 @@ fn html_items(folder: &Url, page: &str) -> Option<Vec<Item>> {
     let mut starts: Vec<usize> = lower.match_indices("<a").map(|(i, _)| i).collect();
     starts.retain(|&i| lower.as_bytes().get(i + 2).is_some_and(u8::is_ascii_whitespace));
     let mut items = Vec::new();
+    let now = crate::time::now();
     for (n, &at) in starts.iter().enumerate() {
         let end = starts.get(n + 1).copied().unwrap_or(page.len());
         let (link, len) = href(&page[at + 2..]);
         let Some(mut item) = link.and_then(|l| child(&folder, l)) else { continue };
+        let after = (at + 2 + len).min(end);
+        let after = lower[after..end].find("</a>").map_or(after, |i| after + i + 4);
+        let row_end = lower[after..end].find("</tr").map_or(end, |i| after + i);
+        let row = plain(&page[after..row_end]);
+        // IIS writes the date and the size before the link, on lines split by <br>
+        let before = &lower[if n == 0 { 0 } else { starts[n - 1] }..at];
+        let line = before.rfind("<br").map(|i| &before[i..]);
+        item.added = Some(when(&row, now)).filter(|t| *t > 0).or(line.map(|l| when(&plain(l), now))).unwrap_or(0);
         if !item.dir {
-            let after = (at + 2 + len).min(end);
-            let after = lower[after..end].find("</a>").map_or(after, |i| after + i + 4);
-            let row_end = lower[after..end].find("</tr").map_or(end, |i| after + i);
-            item.size = size_after(&page[after..row_end]).or_else(|| {
-                // IIS writes the size before the link, on lines split by <br>
-                let before = &lower[if n == 0 { 0 } else { starts[n - 1] }..at];
-                let line = &before[before.rfind("<br")?..];
-                line.split_whitespace().last()?.parse().ok()
-            });
+            item.size = size_after(&row).or_else(|| line?.split_whitespace().last()?.parse().ok());
         }
         items.push(item);
     }
     Some(tidy(items))
+}
+
+/// A provider's welcome page: no list of files, but links to folders on its servers. Only links to
+/// numbered addresses inside a private network count, so that no ordinary website passes as one.
+fn portal_items(page: &str) -> Option<Vec<Item>> {
+    let lower = page.to_ascii_lowercase();
+    let mut items: Vec<Item> = Vec::new();
+    for (at, _) in lower.match_indices("<a") {
+        if !lower.as_bytes().get(at + 2).is_some_and(u8::is_ascii_whitespace) {
+            continue;
+        }
+        let (link, len) = href(&page[at + 2..]);
+        let Some(url) = link.and_then(|l| Url::parse(entities(l).trim())) else { continue };
+        let inside = url.host.split(':').next().and_then(|h| h.parse::<std::net::Ipv4Addr>().ok()).is_some_and(|a| {
+            // 100.64.0.0/10 is what providers use between themselves and their customers
+            a.is_private() || a.octets()[0] == 100 && (64..128).contains(&a.octets()[1])
+        });
+        if !inside || !url.path.ends_with('/') || url.path == "/" || items.iter().any(|i| i.url == url.text()) {
+            continue;
+        }
+        let text = page[(at + 2 + len).min(page.len())..].split('<').next().unwrap_or("");
+        let mut name = entities(text).split_whitespace().collect::<Vec<_>>().join(" ");
+        if name.is_empty() {
+            name = shown(url.parts().last()?);
+        }
+        items.push(Item { name, url: url.text(), dir: true, size: None, added: 0 });
+    }
+    (items.len() >= 3).then_some(items)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -920,6 +1069,27 @@ mod tests {
     }
 
     #[test]
+    fn dates_in_every_dress() {
+        let now = crate::time::days(2026, 12, 25) * 86_400;
+        let day = |t: &str| crate::time::format_unix(when(t, now))[..16].to_string();
+        for t in [
+            "2026-04-10 23:20",
+            "10-Apr-2026 23:20  1.4G",
+            "04-10-26  11:20PM <DIR> x",
+            "4/10/2026 11:20 PM",
+            "-rw- 1 a b 9 Apr 10 23:20 x",
+        ] {
+            assert_eq!(day(t), "2026-04-10 23:20", "{t}");
+        }
+        assert_eq!(day("drwx 2 a b 4096 Jan  5  2024 Dec 1 2020"), "2024-01-05 00:00");
+        assert_eq!(day("Dec 30 10:00"), "2025-12-30 10:00", "not in the future");
+        for t in ["", "-", "99-99-9999 1:1", "Jan x 2024", "a-b-c", "2026-13-01", "Jan 5 :", "1-1-1 \u{9ac}:\u{9ac}\u{9ac}"] {
+            when(t, now);
+        }
+        assert_eq!((when("2026-13-01", now), when("- 12:30", now)), (0, 0));
+    }
+
+    #[test]
     fn ftp_files_are_asked_for_by_their_real_names() {
         assert_eq!(plain_ftp("ftp://h/Films/A%20B%20%282021%29.mkv"), "ftp://h/Films/A B (2021).mkv");
         assert_eq!(plain_ftp("ftp://h/a%0D%0ADELE%20x"), "ftp://h/a%0D%0ADELE%20x", "no second command");
@@ -961,6 +1131,28 @@ mod tests {
 <tr><td class="fb-n"><a href="/m/one.mp4">one.mp4</a></td><td class="fb-d">2024-01-02 10:00</td><td class="fb-s">12 KB</td></tr></table></div>
 <a href="/_h5ai/">h5ai</a><a href="https://larsjung.de/h5ai/">powered by h5ai</a>"#;
         assert_eq!(brief(&html("http://h/m/", h5ai)), [("one.mp4", false, Some(12288))]);
+    }
+
+    #[test]
+    fn the_size_of_a_file() {
+        let moved =
+            "HTTP/1.1 302 Found\r\nLocation: /b\r\n\r\nHTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-0/1568688813\r\n\r\nx";
+        assert_eq!(total(moved, false), Some(1_568_688_813));
+        assert_eq!(total("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello", false), None, "it can't start in the middle");
+        assert_eq!(total("Content-Length: 77\r\n", true), Some(77));
+        assert_eq!(total("Content-Range: bytes 0-0/*\r\n", false), None);
+        assert!(!part("http://a/b.mkv", "me", "secret", "5-").unwrap().contains("max-filesize"));
+    }
+
+    #[test]
+    fn a_welcome_page_links_to_folders() {
+        let page = r##"<a href="index.html">Home</a><a class="x" href="http://172.16.50.7/F/English%20Movies/">English
+            Movies</a><a href="http://172.16.50.14/F/A%20%26%20B/">A &amp; B</a><a href="https://example.com/films/">No</a>
+            <a href="http://172.16.50.7/F/English%20Movies/">Again</a><a href="http://10.0.0.2/TV/"><b>TV</b></a><a href="#">x"##;
+        let got = portal_items(page).unwrap();
+        assert_eq!(got.iter().map(|i| i.name.as_str()).collect::<Vec<_>>(), ["English Movies", "A & B", "TV"]);
+        assert_eq!(got[0].url, "http://172.16.50.7/F/English%20Movies/");
+        assert!(portal_items(r#"<a href="https://a.com/x/">1</a><a href="/y/">2</a><a href="http://8.8.8.8/z/">3</a>"#).is_none());
     }
 
     #[test]
