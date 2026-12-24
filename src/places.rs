@@ -182,6 +182,19 @@ pub fn root() -> PathBuf {
     }
 }
 
+/// Where what Tidyfold remembers is kept (its settings are apart, see `settings`).
+pub fn data() -> PathBuf {
+    let home = home();
+    if cfg!(target_os = "macos") {
+        home.join("Library/Application Support/Tidyfold")
+    } else if cfg!(windows) {
+        std::env::var_os("LOCALAPPDATA").map_or_else(|| home.join("AppData/Local"), PathBuf::from).join("Tidyfold")
+    } else {
+        let data = std::env::var_os("XDG_DATA_HOME").filter(|v| !v.is_empty());
+        data.map_or_else(|| home.join(".local/share"), PathBuf::from).join("tidyfold")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

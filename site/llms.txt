@@ -1,0 +1,39 @@
+# Tidyfold
+
+> Two free, open-source (MIT) desktop programs for Windows, macOS and Linux, written in Rust. Tidyfold is a file manager with a cleaner built in. Tidyfold Movies turns FTP servers, web media servers and local folders into one film library with its own player.
+
+## Tidyfold Movies
+
+- Page: https://tidyfold.pages.dev/movies
+- What it does: reads the folder lists of FTP servers and web pages that list files (h5ai, Apache, nginx, IIS), and shows the films in them as posters with search, sorting and filters. Plays them without downloading the whole file first.
+- Library: sort by newest, recently added, name, IMDb rating or Top 250; filter by genre, quality, language, years, dual audio; copies of one film are grouped, with their quality and size.
+- Player: subtitles in Bangla and English found online, subtitle timing by tapping a line, load ahead for slow servers, change of copy when one fails, film details, sleep timer, repeat of a part, picture and sound controls, small window.
+- Lists: Continue watching, Watch later, Watched, own playlists.
+- Measured: opens in 0.14 seconds, 79 MB of memory on the first page, program size 9.5 MB, 0% CPU when idle. Measured in December 2026 on a desktop PC: Intel Core i5-7400, 8 GB memory, Ubuntu 26.04, a list of about 33,000 films and series. Opening is the middle of 9 starts, to the first picture of the window; posters follow. Memory is after 17 seconds, with the system parts it shares with other programs.
+- Needs: libmpv to play videos (the .deb installs it).
+- Price: free. No account, no tracking, no ads.
+
+### Good fit
+
+- Your internet provider has an FTP or media server: Thousands of films sit in plain folder lists. Add the address once, and they become a wall of posters you can search, sort by “Recently added” or rating, and play without downloading first.
+- Your films are spread over folders and disks: One button lists the videos on your computer, with pictures, where you stopped, and what you have watched.
+- The server is slow in the evening: Every copy says how good it is and how big: 720p, 1080p, “Best picture”, “Lightest”. The player loads ahead, and moves to another copy if one stops.
+- You watch with Bangla or English subtitles: It finds them, adds them by itself if you like, and fixes the timing when you tap the line you just heard.
+- A film night, or a series before sleep: Make playlists, save films for Watch later, and let the sleep timer pause it for you.
+- An older or shared PC: It is a small native program. Nothing runs in the background after you close it.
+
+### Not a fit
+
+- Watching on a TV, phone or in a browser: use a media server such as Jellyfin or Plex.
+- Finding films to download, or removing ads from streaming sites: it does neither. It has no films of its own and only shows folders and servers the person adds.
+
+## Tidyfold
+
+- Page: https://tidyfold.pages.dev/
+- What it does: browse files, see folder sizes, find duplicates, large files and screenshots, preview without opening, rename many files at once.
+- Comparisons: https://tidyfold.pages.dev/compare
+
+## More
+
+- Install, update, uninstall: https://tidyfold.pages.dev/install
+- Source code and releases: https://github.com/saikatnjm/tidyfold

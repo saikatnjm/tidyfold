@@ -7,9 +7,14 @@
 //!
 //! Filters narrow it down, alone or with words: `ext:pdf` (or `ext:jpg,png`), `kind:video`,
 //! `size:>100mb`, `size:<1k`, `modified:<7d` (changed in the last week), `modified:>1y` (not
-//! touched for a year). Units: k, m, g, t for sizes; h, d, w, m (months), y for times.
+//! touched for a year). Units: k, m, g, t for sizes; h, d, w, m (months), y for times. A year, month
+//! or day works too: `modified:2025`, `modified:2025-03`.
+//!
+//! `*` and `?` stand for any letters or any one letter in a whole name (`img_*.jpg`), and a word
+//! with a slash looks at the folder: `work/ invoice` finds invoices somewhere under a "work" folder.
 use crate::index::FileRec;
 use crate::kinds::Kind;
+use std::path::Path;
 
 /// A parsed search: name words plus filters.
 #[derive(Default, Debug, PartialEq)]
@@ -23,6 +28,12 @@ pub struct Query {
     within: Option<i64>,
     /// Changed at least this many seconds ago.
     older: Option<i64>,
+    /// Changed between these times: a whole year, month or day.
+    between: Option<(i64, i64)>,
+    /// Whole-name patterns with `*` or `?`.
+    globs: Vec<String>,
+    /// Parts of the folder's path, each ending in a slash.
+    folders: Vec<String>,
 }
 
 impl Query {
@@ -30,7 +41,7 @@ impl Query {
         let mut q = Query::default();
         for word in text.to_lowercase().split_whitespace() {
             let Some((key, val)) = word.split_once(':') else {
-                q.words.push(word.to_string());
+                q.word(word);
                 continue;
             };
             let ok = match key {
@@ -56,6 +67,10 @@ impl Query {
                     }
                     None => false,
                 },
+                "modified" | "date" if calendar(val).is_some() => {
+                    q.between = calendar(val);
+                    true
+                }
                 "modified" | "date" => match compare(val).and_then(|(less, v)| Some((less, seconds(v)?))) {
                     Some((true, n)) => {
                         q.within = Some(n);
@@ -77,8 +92,38 @@ impl Query {
         q
     }
 
+    /// A plain word, a `*` pattern, or a folder part with maybe a word after its last slash.
+    fn word(&mut self, word: &str) {
+        let word = word.replace('\\', "/");
+        let name = match word.rfind('/') {
+            Some(at) => {
+                // "/" alone, or a leading slash, says nothing about which folder.
+                if at > 0 {
+                    self.folders.push(word[..=at].to_string());
+                }
+                &word[at + 1..]
+            }
+            None => &word,
+        };
+        if name.contains(['*', '?']) {
+            self.globs.push(name.to_string());
+        } else if !name.is_empty() {
+            self.words.push(name.to_string());
+        }
+    }
+
     pub fn is_empty(&self) -> bool {
         *self == Query::default()
+    }
+
+    /// Whether the folder a file is in fits the query's folder parts.
+    pub fn in_folder(&self, path: &Path) -> bool {
+        if self.folders.is_empty() {
+            return true;
+        }
+        let Some(dir) = path.parent() else { return false };
+        let dir = format!("{}/", dir.to_string_lossy().to_lowercase().replace('\\', "/"));
+        self.folders.iter().all(|f| dir.contains(f.as_str()))
     }
 
     fn has_filters(&self) -> bool {
@@ -87,6 +132,8 @@ impl Query {
             || self.max_size.is_some()
             || self.within.is_some()
             || self.older.is_some()
+            || self.between.is_some()
+            || !(self.globs.is_empty() && self.folders.is_empty())
     }
 
     /// Whether a file passes the filters (the words are checked separately). Folders have no
@@ -100,6 +147,11 @@ impl Query {
             && self.max_size.is_none_or(|m| size <= m)
             && self.within.is_none_or(|w| modified > 0 && now - modified <= w)
             && self.older.is_none_or(|o| modified > 0 && now - modified >= o)
+            && self.between.is_none_or(|(from, to)| (from..to).contains(&modified))
+            && (self.globs.is_empty() || {
+                let lower = name.to_lowercase();
+                self.globs.iter().all(|g| glob(g, &lower))
+            })
     }
 
     /// Words and filters together, for a list already in memory (the folder you're in).
@@ -165,6 +217,62 @@ fn seconds(v: &str) -> Option<i64> {
     Some((n * mul) as i64)
 }
 
+/// `2025`, `2025-03` or `2025-03-14` as the local time it covers.
+fn calendar(v: &str) -> Option<(i64, i64)> {
+    let mut parts = v.split('-');
+    let year = parts.next().filter(|y| y.len() == 4)?.parse::<i64>().ok().filter(|y| (1970..2200).contains(y))?;
+    let mut two = |most: i64| match parts.next() {
+        None => Some(None),
+        Some(p) if p.len() <= 2 => p.parse::<i64>().ok().filter(|n| (1..=most).contains(n)).map(Some),
+        Some(_) => None,
+    };
+    let (month, day) = (two(12)?, two(31)?);
+    if parts.next().is_some() {
+        return None;
+    }
+    let (from, to) = match (month, day) {
+        (None, _) => (days(year, 1, 1), days(year + 1, 1, 1)),
+        (Some(12), None) => (days(year, 12, 1), days(year + 1, 1, 1)),
+        (Some(m), None) => (days(year, m, 1), days(year, m + 1, 1)),
+        (Some(m), Some(d)) => (days(year, m, d), days(year, m, d) + 1),
+    };
+    let off = crate::time::local_offset();
+    Some((from * 86_400 - off, to * 86_400 - off))
+}
+
+/// Days from 1 January 1970 to a date (Howard Hinnant's method).
+pub fn days(y: i64, m: i64, d: i64) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
+    era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468
+}
+
+/// Whether the whole of `name` fits `pattern`: `*` is any letters, `?` any one.
+fn glob(pattern: &str, name: &str) -> bool {
+    let (p, n): (Vec<char>, Vec<char>) = (pattern.chars().collect(), name.chars().collect());
+    let (mut i, mut j) = (0, 0);
+    // Where the last `*` was, and how much of the name it has taken so far.
+    let mut star: Option<(usize, usize)> = None;
+    while j < n.len() {
+        if i < p.len() && p[i] == '*' {
+            star = Some((i, j));
+            i += 1;
+        } else if i < p.len() && (p[i] == '?' || p[i] == n[j]) {
+            i += 1;
+            j += 1;
+        } else if let Some((at, taken)) = star {
+            star = Some((at, taken + 1));
+            i = at + 1;
+            j = taken + 1;
+        } else {
+            return false;
+        }
+    }
+    p[i..].iter().all(|&c| c == '*')
+}
+
 #[derive(Default)]
 pub struct Names {
     /// Lowercased names, each followed by '\n' (which no word can contain).
@@ -207,7 +315,10 @@ impl Names {
 
     /// Like `find`, with filters checked against `files` (the index these names came from).
     pub fn find_in(&self, q: &Query, files: &[FileRec], now: i64, limit: usize) -> Vec<usize> {
-        let ok = |i: usize| !q.has_filters() || files.get(i).is_some_and(|f| q.allows(self.name(i), f.size, f.modified, f.kind, now));
+        let ok = |i: usize| {
+            !q.has_filters()
+                || files.get(i).is_some_and(|f| q.allows(self.name(i), f.size, f.modified, f.kind, now) && q.in_folder(&f.path))
+        };
         let mut words: Vec<&str> = q.words.iter().map(String::as_str).collect();
         if words.is_empty() {
             if !q.has_filters() {
@@ -306,6 +417,33 @@ mod tests {
             assert_eq!(Query::parse(&format!("modified:{op}7d")).within, Some(7 * 86_400), "{op}");
         }
         assert_eq!(Query::parse("size:><1k size:>=").words, vec!["size:><1k", "size:>="]);
+    }
+
+    #[test]
+    fn patterns_match_whole_names() {
+        assert!(glob("*.pdf", "a.pdf") && glob("img_??.jpg", "img_01.jpg") && glob("*a*b*", "xxaxxbxx") && glob("*", ""));
+        assert!(!glob("*.pdf", "a.pdf.txt") && !glob("img_?.jpg", "img_01.jpg") && !glob("a", "ab"));
+        let n = names(&["IMG_1.jpg", "IMG_1.jpg.txt", "other.jpg"]);
+        let files: Vec<FileRec> = ["IMG_1.jpg", "IMG_1.jpg.txt", "other.jpg"]
+            .iter()
+            .map(|n| FileRec { path: PathBuf::from(format!("/h/{n}")), size: 1, modified: 0, kind: Kind::Other })
+            .collect();
+        assert_eq!(n.find_in(&Query::parse("img_*.jpg"), &files, 0, 10), vec![0]);
+    }
+
+    #[test]
+    fn folder_parts_and_dates() {
+        let q = Query::parse("work/ invoice");
+        assert_eq!(q.words, vec!["invoice"]);
+        assert!(q.in_folder(Path::new("/h/Work/2025/invoice.pdf")));
+        assert!(!q.in_folder(Path::new("/h/Home/invoice work.pdf")));
+        assert_eq!(Query::parse("work/inv").words, vec!["inv"]);
+        assert_eq!((days(1970, 1, 1), days(2000, 3, 1), days(2026, 12, 24)), (0, 11_017, 20_811));
+        let (from, to) = Query::parse("modified:2025").between.unwrap();
+        assert_eq!(to - from, 365 * 86_400);
+        let (from, to) = Query::parse("modified:2024-02").between.unwrap();
+        assert_eq!(to - from, 29 * 86_400);
+        assert_eq!(Query::parse("modified:7d").older, Some(7 * 86_400), "a bare age still works");
     }
 
     #[test]

@@ -355,7 +355,7 @@ pub struct Progress {
 }
 
 impl Progress {
-    fn add(&self, n: u64) {
+    pub fn add(&self, n: u64) {
         self.done.fetch_add(n, std::sync::atomic::Ordering::Relaxed);
     }
     fn stopped(&self) -> bool {
@@ -378,7 +378,7 @@ pub fn copy_into(src: &Path, dir: &Path, pr: &Progress) -> Result<PathBuf, Strin
 
 /// Copies to a new path; if anything fails, removes the half-made copy (only what it just
 /// created, never the original) so a full disk doesn't leave a broken folder behind.
-fn copy_fresh(src: &Path, to: &Path, pr: &Progress) -> std::io::Result<()> {
+pub fn copy_fresh(src: &Path, to: &Path, pr: &Progress) -> std::io::Result<()> {
     let r = copy_tree(src, to, pr);
     if r.is_err() {
         let _ = match fs::symlink_metadata(to) {
@@ -446,6 +446,35 @@ pub fn move_into(src: &Path, dir: &Path, pr: &Progress) -> Result<PathBuf, Strin
         gone.map_err(|e| format!("copied “{name}”, but couldn't remove the original: {e}"))?;
     }
     Ok(to)
+}
+
+/// Names in `paths` that are already taken in `dir` by something else.
+pub fn clashes(paths: &[PathBuf], dir: &Path) -> Vec<String> {
+    let taken = |p: &&PathBuf| p.parent() != Some(dir) && p.file_name().is_some_and(|n| fs::symlink_metadata(dir.join(n)).is_ok());
+    paths.iter().filter(taken).filter_map(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).collect()
+}
+
+/// Copies or moves `src` into `dir` over whatever has its name there: the old one goes to the
+/// Trash first, and comes straight back if the copy fails. Returns where it landed and the old one.
+pub fn replace_into(src: &Path, dir: &Path, cut: bool, pr: &Progress) -> Result<(PathBuf, Option<crate::trash::Trashed>), String> {
+    let put = || if cut { move_into(src, dir, pr) } else { copy_into(src, dir, pr) };
+    let name = src.file_name().ok_or("no name")?;
+    let to = dir.join(name);
+    if src.parent() == Some(dir) || fs::symlink_metadata(&to).is_err() {
+        return put().map(|to| (to, None));
+    }
+    // Trashing the old one must not take the new one with it (a file replacing the folder it's in).
+    if same_entry(src, &to) || inside(src, &to) {
+        return Err(format!("“{}” can't replace the folder it's in", name.to_string_lossy()));
+    }
+    let old = crate::trash::trash(&to)?;
+    match put() {
+        Ok(to) => Ok((to, Some(old))),
+        Err(e) => match old.restore() {
+            Ok(()) => Err(e),
+            Err(_) => Err(format!("{e}. The old “{}” is in the Trash", name.to_string_lossy())),
+        },
+    }
 }
 
 /// Total size of a file or everything inside a folder (symlinks are not followed).
@@ -553,6 +582,25 @@ pub mod tests {
         assert_eq!(fs::read_to_string(d.join("b.jpg")).unwrap(), "a.jpg");
         assert_eq!(fs::read_to_string(d.join("keep.txt")).unwrap(), "keep.txt");
         assert_eq!(fs::read_dir(&d).unwrap().count(), 3);
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn clashes_and_replacing() {
+        let d = scratch("replace");
+        for f in ["from/a", "to/a", "to/b", "box/box"] {
+            fs::create_dir_all(d.join(f).parent().unwrap()).unwrap();
+            fs::write(d.join(f), f).unwrap();
+        }
+        let paths = [d.join("from/a"), d.join("to/b")];
+        assert_eq!(clashes(&paths, &d.join("to")), vec!["a"], "b is already there itself");
+        // box/box must not replace the folder it's in.
+        let pr = Progress::default();
+        assert!(replace_into(&d.join("box/box"), &d, true, &pr).is_err());
+        assert!(d.join("box/box").is_file());
+        // A free name is just a move.
+        let (to, old) = replace_into(&d.join("from/a"), &d, true, &pr).unwrap();
+        assert!(to == d.join("a") && old.is_none());
         fs::remove_dir_all(&d).unwrap();
     }
 

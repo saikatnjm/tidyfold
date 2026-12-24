@@ -15,17 +15,28 @@ describes newer features, so the next release (v0.2.0 suggested) should follow s
 Built since v0.1.0: Settings screen, Safe folder, faster start, Movies (video player, servers, posters,
 subtitles, Find servers), Photos (timeline, viewer, fixes, look-alikes), a foldable and resizable
 sidebar with drawn icons, right mouse pointers everywhere, 10 landing pages, a blog, a benchmark.
+On the `plan-v0.2` branch: the MCP server (stdio), live updates on Linux, the index saved to disk,
+folders and `*`/`?` and `work/ invoice` in search, tabs, the command palette, Replace / Keep both /
+Skip, zip and tar, the space map, app caches, leftover installers, broken shortcuts, and the film
+library (series, Watch later, For you, ratings, Bangla subtitles, 250 MB read-ahead).
+
+Not built yet from v0.2 to v0.5: the "Ask" box, MCP over localhost, live updates on Windows and macOS,
+search on other drives, dual pane, view and sort per folder, the system's file clipboard, dragging out
+to other apps, richer PDF and audio previews, blurry photos in Clean, the low-space notice.
 
 Next, in order:
 
-1. Try by hand: a real FTP server, sound, RAW and iPhone photos, dragging the sidebar's edge, the
+1. Try by hand: sound, RAW and iPhone photos, dragging the sidebar's edge, the
    mouse pointer's theme on GNOME.
 2. Try live: OMDb ratings and OpenSubtitles subtitles, with real keys.
 3. Run on Windows and macOS (CI checks that it builds and passes its tests there, not how it looks).
 4. README and site: add Movies and Photos, with screenshots; update the size (9.8 MB).
 5. Release v0.2.0 (needs an OK): version in `Cargo.toml`, tag, check the downloads.
 6. After the site is live: verify Search Console and submit the sitemap; Bing Webmaster Tools; IndexNow.
-7. Smaller: play videos in the side preview and Quick Look; play Safe folder videos without a
+7. Tidyfold Movies (`src/movies.rs`, built on 25 December 2026, not released): only the Movies screen,
+   as an app of its own, with a page on the site (`site/movies.html`). Its download buttons work only
+   once a release has the `Tidyfold-Movies-…` files, so publish the page after step 5.
+8. Smaller: play videos in the side preview and Quick Look; play Safe folder videos without a
    decrypted copy; copy files to and from FTP servers.
 
 Decided: no built-in list of internet providers' servers (many carry films without the rights) and no
@@ -91,7 +102,7 @@ can organise and clean files too. That's Tidyfold.
 - **Simple first, depth on demand.** A casual user sees folders, categories and one Clean
   button. Power users get keyboard shortcuts, a typed path bar (Ctrl+L), hidden files and,
   later, tabs, dual pane and batch rename.
-- **Local only.** No account, no telemetry, nothing uploaded. The file index lives in memory.
+- **Local only.** No account, no telemetry, nothing uploaded. The file index stays on this computer, in a file only the user can read.
 - **One palette:** "paper & moss", light and dark following the system, with one moss
   accent (`#5f7a1f` light, `#a8c862` dark), distinct from the author's other projects.
 
@@ -238,12 +249,33 @@ Off by default; a switch in Settings turns it on. Without it, videos open in the
 - **Player:** full controls that fade away, seek bar with the loaded part and a small picture,
   subtitles and sound tracks with timing and size, speed, loop, chapters, playlist, frame by frame,
   save a frame, continue where you stopped (with a switch and "Forget all").
-- **Loads ahead** up to 120 seconds or 96 MB, and opens the next video early.
+- **Loads ahead** (`ahead.rs`) 250 MB of a server's film on disk, in 2 MB pieces that go as they are
+  watched; also before it is opened ("Load ahead"). Gone when the app closes. It opens the next video
+  early, and counts down 10 seconds before the next episode.
 - **Servers:** type an IP address or name; FTP and web servers that list files are both tried.
   Files stream and seek without being downloaded first. A link to one video plays at once.
   Passwords stay in a file only the user can read, and are never written to the watch history.
+- **Film library** (`library.rs`, `posters.rs`): the films of every added server in one list, read
+  four folders at a time and at most once a day. Search that forgives a typo; filters for quality,
+  language, years and folder. The same film in several places is one card with several copies, and
+  when one won't play or stalls for 20 seconds the player goes on with the next. A provider's welcome
+  page works as an address too: its links to folders on private addresses are used. Posters are the
+  pictures beside the films. 33,324 copies: 11 seconds to read, 3.3 MB on disk.
+- **Series** are their own list; a click opens the folder. An episode stopped halfway comes with the
+  others of its season, and the next one waits in Continue watching.
+- **Recently added** (`server.rs` `when`): the date in every kind of listing (h5ai, Apache, nginx, IIS, FTP); by a film's newest copy.
+- **Player**: quality button and copies marked Best picture / Lightest, About this film (`about.rs`, Wikidata and Wikipedia, kept on disk),
+  sleep timer, repeat a part (B), picture and tone controls, Watch later (W), volume kept between runs (60% the first time).
+- **Kept by the person** (`shelf.rs`, one text file): Watch later, playlists, Watched, liked genres, streaming sites.
+- **Ratings and genres without a key** (`ratings.rs`): IMDb's public table and Wikidata, fetched whole
+  (about 6 minutes in the background, 7 MB on disk) after one press, and matched here. After that a film is looked up on Wikidata and Wikipedia when its page is opened.
+  "For you" is made from them.
+- **Subtitles without a key** (`subs.rs`): Bangla and English from SubSource and BanglaSubtitle, by hand
+  or by itself. Tap the line just heard to set the timing; a second tap corrects drift. OpenSubtitles
+  stops programs without a key with a robot check, so it stays with the person's own key.
+- **Lucid mode** (C): sharper, with more colour. Remembers the sound language and subtitles.
 - **Posters, IMDb ratings (OMDb) and subtitles (OpenSubtitles):** only with the person's own free
-  keys. Until then no title leaves the computer. Both are credited in the app.
+  keys. Until then no title goes to them. Both are credited in the app.
 - **Not built yet:** playing in the side preview and Quick Look; Safe folder videos straight from
   memory, without a decrypted copy.
 
@@ -305,6 +337,9 @@ weight budget.
 | File | What it holds |
 | --- | --- |
 | `src/main.rs` | Window setup, console signature |
+| `src/movies.rs` | Tidyfold Movies: the second program's window and settings. It shares the other files |
+| `src/defaults.rs` | "Default apps" in Settings: which app the computer uses for each kind of file |
+| `src/widgets.rs` | Buttons, dialogs and settings rows both programs draw |
 | `src/app.rs` | The window: sidebar, toolbar, folder and category views, dialogs, keyboard |
 | `src/clean.rs` | The Clean screen and its suggestion lists |
 | `src/info.rs` | The preview and details panel, and Quick Look |

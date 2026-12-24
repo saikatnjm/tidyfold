@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en" data-app="Tidyfold-Movies">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tidyfold Movies: your films, from your PC and your servers</title>
+<meta name="description" content="A light free app for Windows, macOS and Linux that turns FTP servers, web media servers and your own folders into one film library: posters, search, playlists, subtitles.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="theme-color" content="#f5f6f2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1a1c18" media="(prefers-color-scheme: dark)">
+<link rel="canonical" href="https://tidyfold.pages.dev/movies">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Tidyfold">
+<meta property="og:url" content="https://tidyfold.pages.dev/movies">
+<meta property="og:title" content="Tidyfold Movies: your films, from your PC and your servers">
+<meta property="og:description" content="A light free app for Windows, macOS and Linux that turns FTP servers, web media servers and your own folders into one film library: posters, search, playlists, subtitles.">
+<meta property="og:image" content="https://tidyfold.pages.dev/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Tidyfold Movies: your films, from your PC and your servers">
+<meta name="twitter:description" content="A light free app for Windows, macOS and Linux that turns FTP servers, web media servers and your own folders into one film library: posters, search, playlists, subtitles.">
+<meta name="twitter:image" content="https://tidyfold.pages.dev/og-image.png">
+<link rel="icon" type="image/svg+xml" href="/movies-icon.svg">
+<script src="/theme.js"></script>
+<link rel="stylesheet" href="/site.css">
+<script src="/signature.js" defer></script>
+<script src="/motion.js" defer></script>
+<script src="/download.js" defer></script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Tidyfold Movies", "description": "A light free app for Windows, macOS and Linux that turns FTP servers, web media servers and your own folders into one film library: posters, search, playlists, subtitles.", "url": "https://tidyfold.pages.dev/movies", "applicationCategory": "MultimediaApplication", "operatingSystem": "Windows, macOS, Linux", "license": "https://opensource.org/license/mit", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "featureList": ["Your internet provider has an FTP or media server: Thousands of films sit in plain folder lists. Add the address once, and they become a wall of posters you can search, sort by “Recently added” or rating, and play without downloading first.", "Your films are spread over folders and disks: One button lists the videos on your computer, with pictures, where you stopped, and what you have watched.", "The server is slow in the evening: Every copy says how good it is and how big: 720p, 1080p, “Best picture”, “Lightest”. The player loads ahead, and moves to another copy if one stops.", "You watch with Bangla or English subtitles: It finds them, adds them by itself if you like, and fixes the timing when you tap the line you just heard.", "A film night, or a series before sleep: Make playlists, save films for Watch later, and let the sleep timer pause it for you.", "An older or shared PC: It is a small native program. Nothing runs in the background after you close it."], "fileSize": "9.5 MB", "memoryRequirements": "79 MB on the first page, measured on Linux", "softwareRequirements": "mpv (libmpv) to play videos", "isAccessibleForFree": true, "sameAs": "https://github.com/saikatnjm/tidyfold"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Tidyfold", "item": "https://tidyfold.pages.dev/"}, {"@type": "ListItem", "position": 2, "name": "Movies", "item": "https://tidyfold.pages.dev/movies"}]}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Can it play films straight from an FTP server?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. It opens FTP servers and web pages that list files (h5ai, Apache, nginx, IIS), builds one searchable film list from them, and plays without downloading the whole file first. Skipping ahead works too, if the server allows it."}}, {"@type": "Question", "name": "How heavy is it?", "acceptedAnswer": {"@type": "Answer", "text": "The program is 9.5 MB. It opened in 0.14 seconds and used 79 MB of memory on the first page. Measured in December 2026 on a desktop PC: Intel Core i5-7400, 8 GB memory, Ubuntu 26.04, a list of about 33,000 films and series. Opening is the middle of 9 starts, to the first picture of the window; posters follow. Memory is after 17 seconds, with the system parts it shares with other programs."}}, {"@type": "Question", "name": "What can it not do?", "acceptedAnswer": {"@type": "Answer", "text": "It is a program for one computer: it does not send films to a TV or phone, and it is not a media server like Jellyfin or Plex. It has no films of its own, and it does not remove ads from streaming sites."}}, {"@type": "Question", "name": "Can this web page show my films itself?", "acceptedAnswer": {"@type": "Answer", "text": "No. A web page isn't allowed to look through your folders or open an FTP server. That is why this is a small app you download."}}, {"@type": "Question", "name": "Does it come with films or a list of servers?", "acceptedAnswer": {"@type": "Answer", "text": "No. It shows what is in your own folders and on the servers you add. Only play what you have the right to watch."}}, {"@type": "Question", "name": "How does it find servers that are open to me?", "acceptedAnswer": {"@type": "Answer", "text": "It listens for media servers that announce themselves on your home network. Many internet providers also list their servers on their website: paste that list, and the app checks which ones open for you. It does not scan networks."}}, {"@type": "Question", "name": "Do I need Tidyfold as well?", "acceptedAnswer": {"@type": "Answer", "text": "No. Tidyfold Movies works on its own. If you use both, they share your servers, Watch later and where you stopped."}}, {"@type": "Question", "name": "Is anything uploaded?", "acceptedAnswer": {"@type": "Answer", "text": "Your files are not. The app has no account and no tracking. It asks film sites for ratings, posters, stories or subtitles only when you use those features."}}]}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="nav">
+  <div class="wrap">
+    <a class="brand" href="/" aria-label="Tidyfold home"><img src="/icon.svg" alt="" width="26" height="26">Tidyfold</a>
+    <nav aria-label="Main">
+      <a class="l" href="/#demo">Demo</a>
+      <a class="l" href="/#clean">Features</a>
+      <a class="l" href="/#next">AI &amp; MCP</a>
+      <a class="l" href="/compare">Compare</a>
+      <a class="l" href="/blog/">Blog</a>
+      <a class="l" href="/#faq">FAQ</a>
+      <a class="l keep" href="/install">Install</a>
+    </nav>
+    <a class="btn" href="https://github.com/saikatnjm/tidyfold"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>GitHub</a>
+  </div>
+</header>
+
+<main id="main">
+<section class="hero" aria-labelledby="title">
+  <div class="wrap">
+    <a class="pill" href="/"><b>From Tidyfold</b>Only the films, as a small app of its own.</a>
+    <h1 id="title">Your films,<br> <em>all in one place.</em></h1>
+    <p class="lead">One button lists the films on your computer. Another finds the media servers that are open to you. Then sort, pick and play.</p>
+    <div class="actions">
+      <a class="btn dl" data-dl href="#download"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m-5-4 5 5 5-5M5 20h14"/></svg><span data-dl-label>Download Tidyfold Movies</span></a>
+      <a class="btn ghost" href="#install">Install steps</a>
+    </div>
+    <p class="dl-meta">Free · open source · no account<span data-dl-alt hidden></span></p>
+    <p class="others">Playing needs <a href="#mpv">mpv</a>, a free player. All systems: <a href="#download">downloads</a>.</p>
+    <div class="stage">
+      <figure class="frame"><img src="/screenshot-movies-films.png" width="1300" height="783" fetchpriority="high" alt="Tidyfold Movies showing a Continue watching row and a wall of film posters with buttons to sort and filter"></figure>
+    </div>
+  </div>
+</section>
+
+<section aria-labelledby="start-h">
+  <div class="wrap">
+    <div class="center">
+      <h2 id="start-h">Two buttons to start.</h2>
+      <p class="sub">Use either or both. If you know a server's address, type it: an IP address or a domain name.</p>
+    </div>
+    <div class="pair rv">
+      <figure><div class="frame lift"><img src="/screenshot-movies-start.png" width="1300" height="783" loading="lazy" alt="The first page: Films on my computer, Servers open to me, and a box for a server's address"></div><figcaption>The first page. Your folders are read only after you ask.</figcaption></figure>
+      <figure><div class="frame lift"><img src="/screenshot-movies-servers.png" width="1300" height="783" loading="lazy" alt="The Find servers window checking a pasted list of addresses"></div><figcaption>Paste your internet provider's list and see which servers open.</figcaption></figure>
+    </div>
+    <ul class="cards rv">
+      <li class="card"><h3>Ratings and sorting</h3><p>Add free IMDb ratings with one button. Sort by newest or rating, and filter by genre, quality, language and years.</p></li>
+      <li class="card"><h3>Search everything</h3><p>One box looks through films, series and the videos on your computer.</p></li>
+      <li class="card"><h3>Continue watching</h3><p>It remembers where you stopped, on this computer only. Save films for Watch later and make your own playlists.</p></li>
+      <li class="card"><h3>Subtitles</h3><p>Finds Bangla and English subtitles, and uses the ones next to the film.</p></li>
+      <li class="card"><h3>A full player</h3><p>Quality at a glance, film details, sleep timer, repeat a part, picture and sound controls, a small window.</p></li>
+      <li class="card"><h3>Load ahead</h3><p>Keeps the next part of a server film ready, for a connection that comes and goes.</p></li>
+      <li class="card"><h3>Playlists</h3><p>Films, episodes and your own videos in the order you choose, or shuffled.</p></li>
+    </ul>
+    <div class="pair rv">
+      <figure><div class="frame lift"><img src="/screenshot-movies-film.png" width="1300" height="783" loading="lazy" alt="A film's window with its poster, copies and Play, Download and Load ahead buttons"></div><figcaption>Every copy of a film together, with its quality and size.</figcaption></figure>
+      <figure><div class="frame lift"><img src="/screenshot-movies-playlists.png" width="1300" height="783" loading="lazy" alt="The Playlists page with two playlists, each with Play, Shuffle, Rename and Delete"></div><figcaption>Your own playlists, played in order or shuffled.</figcaption></figure>
+    </div>
+    <p class="small center">The films and posters in these pictures are invented.</p>
+  </div>
+</section>
+
+<section class="light" aria-labelledby="light-h">
+  <div class="wrap">
+    <div class="center">
+      <h2 id="light-h">Light, and measured.</h2>
+      <p class="sub">Written in Rust and drawn by your graphics card. These are real numbers, not promises.</p>
+    </div>
+    <ul class="nums rv">
+      <li><b>0.14<small>s</small></b><span>To open its window</span></li>
+      <li><b>79<small>MB</small></b><span>Of memory, on the first page</span></li>
+      <li><b>9.5<small>MB</small></b><span>The whole program, one file</span></li>
+      <li><b>0<small>%</small></b><span>CPU when idle</span></li>
+    </ul>
+    <details class="how"><summary>How we measured</summary><p>Measured in December 2026 on a desktop PC: Intel Core i5-7400, 8 GB memory, Ubuntu 26.04, a list of about 33,000 films and series. Opening is the middle of 9 starts, to the first picture of the window; posters follow. Memory is after 17 seconds, with the system parts it shares with other programs. It ran on a virtual screen while other programs were working. Your computer will give other numbers.</p></details>
+  </div>
+</section>
+
+<section aria-labelledby="use-h">
+  <div class="wrap">
+    <div class="center">
+      <h2 id="use-h">When it helps.</h2>
+      <p class="sub">Who it is for, and what you get.</p>
+    </div>
+    <ul class="cards rv">
+      <li class="card"><h3>Your internet provider has an FTP or media server</h3><p>Thousands of films sit in plain folder lists. Add the address once, and they become a wall of posters you can search, sort by “Recently added” or rating, and play without downloading first.</p></li>
+      <li class="card"><h3>Your films are spread over folders and disks</h3><p>One button lists the videos on your computer, with pictures, where you stopped, and what you have watched.</p></li>
+      <li class="card"><h3>The server is slow in the evening</h3><p>Every copy says how good it is and how big: 720p, 1080p, “Best picture”, “Lightest”. The player loads ahead, and moves to another copy if one stops.</p></li>
+      <li class="card"><h3>You watch with Bangla or English subtitles</h3><p>It finds them, adds them by itself if you like, and fixes the timing when you tap the line you just heard.</p></li>
+      <li class="card"><h3>A film night, or a series before sleep</h3><p>Make playlists, save films for Watch later, and let the sleep timer pause it for you.</p></li>
+      <li class="card"><h3>An older or shared PC</h3><p>It is a small native program. Nothing runs in the background after you close it.</p></li>
+    </ul>
+  </div>
+</section>
+
+<div class="page"><div class="wrap narrow">
+<h2 id="download">All downloads</h2>
+<ul class="files">
+<li class="card"><h3>Windows 10 / 11</h3><p>64-bit. Portable: no install, just run it.</p><a class="btn ghost" href="https://github.com/saikatnjm/tidyfold/releases/latest/download/Tidyfold-Movies-windows-x64.exe"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m-5-4 5 5 5-5M5 20h14"/></svg>Download .exe</a><small>Tidyfold-Movies-windows-x64.exe</small></li>
+<li class="card"><h3>Mac, Apple Silicon</h3><p>M1 and newer.</p><a class="btn ghost" href="https://github.com/saikatnjm/tidyfold/releases/latest/download/Tidyfold-Movies-macos-aarch64.dmg"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m-5-4 5 5 5-5M5 20h14"/></svg>Download .dmg</a><small>Tidyfold-Movies-macos-aarch64.dmg</small></li>
+<li class="card"><h3>Mac, Intel</h3><p>Macs with an Intel processor.</p><a class="btn ghost" href="https://github.com/saikatnjm/tidyfold/releases/latest/download/Tidyfold-Movies-macos-x64.dmg"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m-5-4 5 5 5-5M5 20h14"/></svg>Download .dmg</a><small>Tidyfold-Movies-macos-x64.dmg</small></li>
+<li class="card"><h3>Ubuntu, Debian, Mint, Pop!_OS</h3><p>64-bit Intel/AMD. Brings mpv along.</p><a class="btn ghost" href="https://github.com/saikatnjm/tidyfold/releases/latest/download/Tidyfold-Movies-linux-x86_64.deb"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m-5-4 5 5 5-5M5 20h14"/></svg>Download .deb</a><small>Tidyfold-Movies-linux-x86_64.deb</small></li>
+<li class="card"><h3>Any other Linux</h3><p>64-bit Intel/AMD.</p><a class="btn ghost" href="https://github.com/saikatnjm/tidyfold/releases/latest/download/Tidyfold-Movies-linux-x86_64.tar.gz"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m-5-4 5 5 5-5M5 20h14"/></svg>Download .tar.gz</a><small>Tidyfold-Movies-linux-x86_64.tar.gz</small></li>
+</ul>
+<p class="small">Also: <a href="https://github.com/saikatnjm/tidyfold/releases/latest/download/SHA256SUMS">SHA256SUMS</a> (checksums).</p>
+
+<h2 id="install">Install</h2>
+<h3>Windows</h3>
+<p>Double-click the .exe. Or, for Start menu and Desktop shortcuts, paste this in PowerShell:</p>
+<pre class="cmd"><code>$env:TIDYFOLD_APP='tidyfold-movies'; irm https://tidyfold.pages.dev/install.ps1 | iex</code></pre>
+<div class="note-box"><p><strong>First run:</strong> the app isn't code-signed yet, so Windows may say "Windows protected your PC". Click <b>More info</b> → <b>Run anyway</b>.</p></div>
+<h3>macOS</h3>
+<p>Open the .dmg and drag the app into <b>Applications</b>, or paste this in Terminal:</p>
+<pre class="cmd"><code>curl -fsSL https://tidyfold.pages.dev/install.sh | sh -s -- --movies</code></pre>
+<div class="note-box"><p><strong>First run:</strong> it isn't notarised by Apple. If macOS blocks it, go to <b>System Settings → Privacy &amp; Security</b> and click <b>Open Anyway</b>.</p></div>
+<h3>Ubuntu, Debian, Mint, Pop!_OS</h3>
+<p>In the folder you saved the .deb to:</p>
+<pre class="cmd"><code>sudo apt install ./Tidyfold-Movies-linux-x86_64.deb</code></pre>
+<h3>Any other Linux</h3>
+<p>Installs to <code>~/.local/bin</code>, with an app menu entry. No sudo.</p>
+<pre class="cmd"><code>curl -fsSL https://tidyfold.pages.dev/install.sh | sh -s -- --movies</code></pre>
+
+<h2 id="mpv">Add mpv, the player</h2>
+<p>The app opens and lists films without it, but playing them needs <a href="https://mpv.io/">mpv</a>'s library. The .deb brings it. Elsewhere, the app shows what to do:</p>
+<ul><li><strong>Windows:</strong> get <code>libmpv-2.dll</code> through <a href="https://mpv.io/installation/">mpv's download page</a> and put it in <code>%LOCALAPPDATA%\Tidyfold</code> (make the folder if it isn't there).</li><li><strong>macOS:</strong> with Homebrew, <code>brew install mpv</code>.</li><li><strong>Fedora:</strong> <code>sudo dnf install mpv-libs</code>. <strong>Arch:</strong> <code>sudo pacman -S mpv</code>.</li></ul>
+
+<h2 id="update">Update</h2>
+<p>When a new version is out, a bar at the top says so. You choose: <b>What's new</b>, <b>Update now</b> or <b>Later</b>. You can also press <b>Check for updates</b> in Settings → About, or run the same install step again. To go back to an older version, take its file from <a href="https://github.com/saikatnjm/tidyfold/releases">all versions</a>.</p>
+
+<h2 id="uninstall">Uninstall</h2>
+<ul><li><strong>Windows:</strong> delete the .exe. Installed with PowerShell: delete <code>%LOCALAPPDATA%\Programs\Tidyfold Movies</code> and its shortcuts.</li><li><strong>macOS:</strong> drag the app from Applications to the Trash.</li><li><strong>The .deb:</strong> <code>sudo apt remove tidyfold-movies</code></li></ul>
+<p>Installed with the one-line installer on Linux or macOS:</p>
+<pre class="cmd"><code>curl -fsSL https://tidyfold.pages.dev/install.sh | sh -s -- --movies --uninstall</code></pre>
+<p>Your films, servers and lists are not touched.</p>
+
+<h2 id="faq">Questions</h2>
+<details><summary>Can it play films straight from an FTP server?</summary><p>Yes. It opens FTP servers and web pages that list files (h5ai, Apache, nginx, IIS), builds one searchable film list from them, and plays without downloading the whole file first. Skipping ahead works too, if the server allows it.</p></details>
+<details><summary>How heavy is it?</summary><p>The program is 9.5 MB. It opened in 0.14 seconds and used 79 MB of memory on the first page. Measured in December 2026 on a desktop PC: Intel Core i5-7400, 8 GB memory, Ubuntu 26.04, a list of about 33,000 films and series. Opening is the middle of 9 starts, to the first picture of the window; posters follow. Memory is after 17 seconds, with the system parts it shares with other programs.</p></details>
+<details><summary>What can it not do?</summary><p>It is a program for one computer: it does not send films to a TV or phone, and it is not a media server like Jellyfin or Plex. It has no films of its own, and it does not remove ads from streaming sites.</p></details>
+<details><summary>Can this web page show my films itself?</summary><p>No. A web page isn&#x27;t allowed to look through your folders or open an FTP server. That is why this is a small app you download.</p></details>
+<details><summary>Does it come with films or a list of servers?</summary><p>No. It shows what is in your own folders and on the servers you add. Only play what you have the right to watch.</p></details>
+<details><summary>How does it find servers that are open to me?</summary><p>It listens for media servers that announce themselves on your home network. Many internet providers also list their servers on their website: paste that list, and the app checks which ones open for you. It does not scan networks.</p></details>
+<details><summary>Do I need Tidyfold as well?</summary><p>No. Tidyfold Movies works on its own. If you use both, they share your servers, Watch later and where you stopped.</p></details>
+<details><summary>Is anything uploaded?</summary><p>Your files are not. The app has no account and no tracking. It asks film sites for ratings, posters, stories or subtitles only when you use those features.</p></details>
+<div class="cta">
+<img src="/movies-icon.svg" alt="" width="64" height="64">
+<h2>Try Tidyfold Movies</h2>
+<p>Free and open source (MIT). No account, nothing uploaded.</p>
+<div class="actions"><a class="btn dl" data-dl href="#download"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m-5-4 5 5 5-5M5 20h14"/></svg><span data-dl-label>Download Tidyfold Movies</span></a></div>
+<p class="small">Want your other files tidy too? <a href="/">See Tidyfold</a></p>
+</div>
+</div></div>
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <div class="cols">
+      <div><a class="brand" href="/"><img src="/icon.svg" alt="" width="26" height="26">Tidyfold</a><p>Your files, tidy and findable. A free, open-source file manager with a cleaner built in.</p></div>
+      <nav aria-label="Product"><h3>Product</h3><ul><li><a href="/#demo">Live demo</a></li><li><a href="/#clean">Clean</a></li><li><a href="/#preview">Preview</a></li><li><a href="/#search">Search</a></li><li><a href="/#faq">FAQ</a></li><li><a href="/install">Install</a></li><li><a href="/movies">Tidyfold Movies</a></li><li><a href="/blog/">Guides and blog</a></li></ul></nav>
+      <nav aria-label="Comparisons"><h3>Compare</h3><ul><li><a href="/compare">All comparisons</a></li><li><a href="/vs-files-by-google">Files by Google for PC</a></li><li><a href="/vs-ccleaner">CCleaner alternative</a></li><li><a href="/vs-windows-explorer">Explorer alternative</a></li></ul></nav>
+      <div><h3>Open source</h3><ul><li><a href="https://github.com/saikatnjm/tidyfold">Source on GitHub</a></li><li><a href="https://buymeacoffee.com/njmsaikat">Buy me a coffee</a></li></ul></div>
+    </div>
+    <div class="fine"><span>Tidyfold · MIT license · Version 0.1</span><span>Not affiliated with Google. Files by Google is a trademark of Google LLC.</span></div>
+  </div>
+</footer>
+</body>
+</html>

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Tidyfold Movies
+GenericName=Video Player
+Comment=Your films, from this computer and your servers
+Exec=tidyfold-movies %F
+Icon=tidyfold-movies
+Terminal=false
+Categories=AudioVideo;Video;Player;
+Keywords=films;movies;series;video;player;ftp;media server;subtitles;
+MimeType=video/mp4;video/x-matroska;video/webm;video/x-msvideo;video/quicktime;
+StartupWMClass=tidyfold-movies

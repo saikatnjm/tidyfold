@@ -13,7 +13,7 @@ WebView, no account, nothing uploaded.
 
 ## Download
 
-Free, about 9 MB. These links always give you the newest version:
+Free, about 11 MB. These links always give you the newest version:
 
 | System | File |
 | --- | --- |
@@ -62,7 +62,8 @@ about your files, and you can turn it off in About (F1).
 - **Type to jump:** start typing a name in any list to select the first match.
 - **Instant search:** filter the folder you're in, or search every file at once ("Everywhere"),
   as fast as you type. Type several words in any order (`tax 2025 pdf`); best matches come first.
-  Filters: `ext:pdf`, `kind:video`, `size:>100mb`, `modified:<7d`.
+  Filters: `ext:pdf`, `kind:video`, `size:>100mb`, `modified:<7d`, `modified:2025`, `*.iso`, and a
+  folder part (`work/ invoice`).
 - **See before you open.** A preview and details panel shows pictures, the start of any text
   or code file (READMEs, logs, configs, whatever the extension), and what's inside a folder.
   It also shows size in bytes, picture dimensions, modified, created and last-opened dates,
@@ -90,6 +91,19 @@ about your files, and you can turn it off in About (F1).
   Only the extra copies of exact duplicates are ticked for you. Everything else is your choice,
   and it all goes to the Trash with Undo. Clean leaves alone what you can't delete and the
   duplicates inside code projects and app data.
+- **What's taking up space:** a map of a drive, folder by folder, from the Clean screen.
+- **Tabs, a command palette** (Ctrl+K), and **zip and tar**: compress and extract from the menu.
+- **Movies** (optional, off until you turn it on in Settings): plays videos from this computer and
+  from FTP or web media servers you add. All their films and series become one searchable list with
+  posters, and if one copy won't play, the next one does. It loads up to 250 MB ahead, sorts by
+  Recently added, keeps a Watch later list, your own playlists, Watched and Continue watching,
+  suggests films by genre, shows IMDb ratings without a key, and finds Bangla and English subtitles.
+  Every copy says its quality and size. The player shows what a film is about and has a sleep timer,
+  a repeat for one part, and picture and tone controls. Needs your system's `libmpv`.
+  Only want this part? **Tidyfold Movies** is the same screen as a small app of its own
+  (`cargo run --bin tidyfold-movies`, page: `site/movies.html`).
+- **Works with AI apps** (off until you turn it on in Settings, AI): Claude or any app that speaks MCP
+  can search and suggest. Changes need your permission, an hour at a time, and each can be undone.
 - **Safe folder:** a place in the sidebar for private files, encrypted on your computer
   (XChaCha20-Poly1305, with your password stretched by Argon2id). Right-click a file and choose
   **Move to Safe folder**; its name is encrypted too. Pictures and text preview without a
@@ -101,13 +115,14 @@ about your files, and you can turn it off in About (F1).
   animations, start in Home or the last folder, grid or list, thumbnails, preview panel, hidden
   files, what Clean counts as large or old, and update checks. All kept in a plain text file you
   can open from there.
+- **Default apps:** choose in Settings which app opens videos, folders, pictures, music, PDF and text on
+  this computer (Linux; Windows and macOS keep that to their own settings).
 - **Names in any script:** Bangla, Hindi, Chinese, Arabic and more are drawn with your system's
   own fonts, borrowed only when a name needs them.
 
 ## Coming next
 
-A built-in **MCP server** so any AI app (Claude, ChatGPT, a local model) can search, organise
-and clean your files with your permission, and **optional built-in AI** ("find my tax PDFs from
+**Optional built-in AI** ("find my tax PDFs from
 last year", "tidy my Downloads") with your own model. See [PLAN.md](PLAN.md) for the roadmap.
 
 ## Light on purpose
@@ -146,6 +161,8 @@ processes, next to a typical Electron app.
 | Ctrl+1 / Ctrl+2 | Grid / list |
 | Ctrl+Shift+C | Copy the path |
 | Ctrl+N | New window |
+| Ctrl+T / Ctrl+W / Ctrl+Tab | New tab, close it, next tab |
+| Ctrl+K | Command palette |
 | Quick Look: scroll, + − 0, double-click | Zoom a picture, back to fit, actual size |
 | Drag on empty space | Select with a box (Ctrl adds) |
 
@@ -156,6 +173,17 @@ cargo build --release
 ```
 
 On Linux you may need `libxkbcommon-dev libwayland-dev libgl1-mesa-dev`.
+
+## Credits
+
+Movies asks these only when you press their button or turn them on:
+
+- Ratings: Information courtesy of IMDb (https://www.imdb.com). Used with permission.
+- Film stories: [Wikipedia](https://en.wikipedia.org), CC BY-SA. Directors and actors: Wikidata.
+- Genres and Rotten Tomatoes scores: [Wikidata](https://www.wikidata.org), CC0.
+- Subtitles: [SubSource](https://subsource.net) and [BanglaSubtitle](https://banglasubtitle.com);
+  with your own key, [OpenSubtitles](https://www.opensubtitles.com).
+- Posters and stories, with your own key: [OMDb](https://www.omdbapi.com), CC BY-NC 4.0.
 
 ## License
 

@@ -33,7 +33,10 @@ For screenshots, `TIDYFOLD_SHOT=shot.png` saves one once the window has settled 
 `TIDYFOLD_LIST=1` starts in list view, `TIDYFOLD_THEME=light|dark` overrides the system theme,
 `TIDYFOLD_OPEN=1` opens the duplicates list on the Clean screen, `TIDYFOLD_SELECT=<name>`
 selects a file (add `TIDYFOLD_QUICK=1` to open it in Quick Look), and `TIDYFOLD_NO_INFO=1`
-hides the details panel.
+hides the details panel. `TIDYFOLD_VIEW=watch` with `TIDYFOLD_WATCH=<address>` adds a media server,
+and `TIDYFOLD_FILM=<words>` opens a film (`TIDYFOLD_WATCH_PLAY=1` plays it).
+`TIDYFOLD_MOVIES=<0 to 6>` picks the page; `TIDYFOLD_PLAY_AT`, `TIDYFOLD_PLAY_FOR` (seconds),
+`TIDYFOLD_PLAY_MENU` and `TIDYFOLD_PLAY_HOVER` (0 to 1) set the player up.
 
 ### Where things are
 
