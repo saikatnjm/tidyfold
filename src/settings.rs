@@ -122,11 +122,7 @@ fn unescape(v: &str) -> PathBuf {
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
     while i < b.len() {
-        let code = if b[i] == b'%' && i + 2 < b.len() {
-            hex(b[i + 1]).zip(hex(b[i + 2])).map(|(h, l)| (h * 16 + l) as u8)
-        } else {
-            None
-        };
+        let code = if b[i] == b'%' && i + 2 < b.len() { hex(b[i + 1]).zip(hex(b[i + 2])).map(|(h, l)| (h * 16 + l) as u8) } else { None };
         match code {
             Some(c) => {
                 out.push(c);
@@ -171,11 +167,7 @@ mod tests {
             ascending: false,
             show_hidden: true,
             show_info: false,
-            favorites: vec![
-                PathBuf::from("/home/a/Work = stuff"),
-                PathBuf::from("/media/x"),
-                PathBuf::from(" /odd\nname 100% ছবি "),
-            ],
+            favorites: vec![PathBuf::from("/home/a/Work = stuff"), PathBuf::from("/media/x"), PathBuf::from(" /odd\nname 100% ছবি ")],
         };
         assert_eq!(Settings::parse(&s.to_text()), s);
         let odd = Settings::parse("nonsense\nsort = sideways\n# view = list\nfavorite =\n");

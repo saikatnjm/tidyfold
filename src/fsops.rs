@@ -194,7 +194,9 @@ pub enum Renaming {
 /// `dirs` says which entries are folders (they have no extension to keep).
 pub fn plan_names(names: &[String], dirs: &[bool], how: &Renaming) -> Vec<String> {
     match how {
-        Renaming::Replace { find, with } if !find.is_empty() => names.iter().map(|n| replace_ignoring_case(n, find, with).trim().to_string()).collect(),
+        Renaming::Replace { find, with } if !find.is_empty() => {
+            names.iter().map(|n| replace_ignoring_case(n, find, with).trim().to_string()).collect()
+        }
         Renaming::Replace { .. } => names.to_vec(),
         Renaming::Number { base, start } => {
             let last = *start as u64 + names.len().saturating_sub(1) as u64;

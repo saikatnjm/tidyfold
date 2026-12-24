@@ -40,7 +40,11 @@ fn kind_line(path: &Path, is_dir: bool) -> String {
         Kind::Code => "code",
         _ => "file",
     };
-    if ext.is_empty() { format!("{}{}", word[..1].to_uppercase(), &word[1..]) } else { format!("{ext} {word}") }
+    if ext.is_empty() {
+        format!("{}{}", word[..1].to_uppercase(), &word[1..])
+    } else {
+        format!("{ext} {word}")
+    }
 }
 
 pub fn panel(ui: &mut egui::Ui, p: &Pal, preview: &Preview, target: &Target, show_place: bool) -> Option<Ask> {
@@ -56,7 +60,9 @@ pub fn panel(ui: &mut egui::Ui, p: &Pal, preview: &Preview, target: &Target, sho
                     ui.add_space(10.0);
                     ui.label(RichText::new("No file selected").size(15.0).strong());
                     ui.add_space(2.0);
-                    ui.add(egui::Label::new(RichText::new("Click a file to preview it here.\nSpace opens Quick Look.").color(p.muted)).wrap());
+                    ui.add(
+                        egui::Label::new(RichText::new("Click a file to preview it here.\nSpace opens Quick Look.").color(p.muted)).wrap(),
+                    );
                 });
             }
             Target::Many { count: n, bytes } => {
@@ -177,7 +183,13 @@ fn one(ui: &mut egui::Ui, p: &Pal, preview: &Preview, path: &Path, show_place: b
         let home = crate::places::home().display().to_string();
         full = full.replacen(&home, &alias, 1);
     }
-    ui.add(egui::TextEdit::multiline(&mut full).desired_rows(1).desired_width(f32::INFINITY).font(egui::TextStyle::Monospace).interactive(true));
+    ui.add(
+        egui::TextEdit::multiline(&mut full)
+            .desired_rows(1)
+            .desired_width(f32::INFINITY)
+            .font(egui::TextStyle::Monospace)
+            .interactive(true),
+    );
     ask
 }
 
@@ -218,7 +230,15 @@ fn preview_box(ui: &mut egui::Ui, p: &Pal, preview: &Preview, path: &Path, is_di
     .inner
 }
 
-fn preview_content(ui: &mut egui::Ui, p: &Pal, preview: &Preview, path: &Path, is_dir: bool, size: egui::Vec2, big: bool) -> egui::Response {
+fn preview_content(
+    ui: &mut egui::Ui,
+    p: &Pal,
+    preview: &Preview,
+    path: &Path,
+    is_dir: bool,
+    size: egui::Vec2,
+    big: bool,
+) -> egui::Response {
     let content = preview.content();
     match content {
         Some(Content::Text { text, cut, .. }) => {
@@ -286,7 +306,13 @@ fn preview_content(ui: &mut egui::Ui, p: &Pal, preview: &Preview, path: &Path, i
             ui.painter().rect_filled(rect, CornerRadius::same(10), p.panel);
             let kind = if is_dir { Kind::Folder } else { kinds::of(path, false) };
             let side = rect.height().min(rect.width()) * 0.55;
-            icons::paint(ui.painter(), Rect::from_center_size(rect.center() - vec2(0.0, 10.0), vec2(side, side)), kind, &kinds::ext(path), p);
+            icons::paint(
+                ui.painter(),
+                Rect::from_center_size(rect.center() - vec2(0.0, 10.0), vec2(side, side)),
+                kind,
+                &kinds::ext(path),
+                p,
+            );
             let note = match content {
                 Some(Content::Loading) => "Loading preview…".to_string(),
                 Some(Content::Error(e)) => e.clone(),
@@ -302,7 +328,11 @@ fn preview_content(ui: &mut egui::Ui, p: &Pal, preview: &Preview, path: &Path, i
 }
 
 fn short(name: &str, n: usize) -> String {
-    if name.chars().count() <= n { name.to_string() } else { format!("{}…", name.chars().take(n - 1).collect::<String>()) }
+    if name.chars().count() <= n {
+        name.to_string()
+    } else {
+        format!("{}…", name.chars().take(n - 1).collect::<String>())
+    }
 }
 
 /// Quick Look: a big preview over the window. Returns true when it should close.

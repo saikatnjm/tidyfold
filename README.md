@@ -80,7 +80,7 @@ last year", "tidy my Downloads") with your own model. See [PLAN.md](PLAN.md) for
 | Ctrl+I | Show or hide the preview and details panel |
 | Ctrl+C, Ctrl+X, Ctrl+V | Copy, cut, paste |
 | Delete | Move to Trash |
-| Ctrl+Z | Undo the last Trash |
+| Ctrl+Z | Undo: Trash, rename, move, paste, new folder |
 | F2 | Rename |
 | Ctrl+Shift+N | New folder |
 | Alt+Enter | Properties |
@@ -88,6 +88,11 @@ last year", "tidy my Downloads") with your own model. See [PLAN.md](PLAN.md) for
 | Ctrl+H | Show hidden files |
 | Alt+← → ↑, Backspace | Back, forward, up |
 | F5 | Refresh |
+| F1 | About (version, GitHub, support) |
+| Shift+↑ ↓, Home, End | Grow the selection, jump to the first or last |
+| Ctrl+1 / Ctrl+2 | Grid / list |
+| Ctrl+Shift+C | Copy the path |
+| Drag on empty space | Select with a box (Ctrl adds) |
 
 ## Build
 

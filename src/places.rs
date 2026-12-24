@@ -119,6 +119,7 @@ pub fn space(path: &Path) -> Option<(u64, u64)> {
         // SAFETY: a NUL-terminated wide string and three valid out-pointers, as the API asks.
         let ok = unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut avail, &mut total, &mut free) };
         let _ = free;
+        #[allow(clippy::needless_return)]
         return (ok != 0 && total > 0).then_some((total, avail));
     }
     #[cfg(not(windows))]
@@ -163,6 +164,8 @@ mod tests {
         assert_eq!(parse_df(nas), Some((100 * 1024, 60 * 1024)));
     }
 
+    // user-dirs.dirs is a Linux file with Unix paths, which aren't absolute paths on Windows.
+    #[cfg(unix)]
     #[test]
     fn reads_user_dirs() {
         let text = "# comment\nXDG_DOWNLOAD_DIR=\"$HOME/Téléchargements\"\nXDG_MUSIC_DIR=\"$HOME/\"\nXDG_VIDEOS_DIR=\"/data/films\"\n";

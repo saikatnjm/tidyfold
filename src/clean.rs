@@ -241,7 +241,15 @@ impl Clean {
 
     /// `space` is the home drive's (total, free) bytes, when known.
     #[allow(clippy::too_many_arguments)]
-    pub fn ui(&mut self, ui: &mut egui::Ui, p: &Pal, indexed: bool, busy: bool, thumbs: &mut Thumbs, space: Option<(u64, u64)>) -> Option<Vec<PathBuf>> {
+    pub fn ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        p: &Pal,
+        indexed: bool,
+        busy: bool,
+        thumbs: &mut Thumbs,
+        space: Option<(u64, u64)>,
+    ) -> Option<Vec<PathBuf>> {
         let mut go = None;
         let (n, bytes) = self.checked_total();
         if n > 0 {
@@ -445,7 +453,13 @@ impl Clean {
                 Some(tex) => {
                     crate::app::paint_thumb(ui.painter(), r, tex, p);
                 }
-                None => icons::paint(ui.painter(), egui::Rect::from_center_size(r.center(), vec2(22.0, 22.0)), f.kind, &crate::kinds::ext(&f.path), p),
+                None => icons::paint(
+                    ui.painter(),
+                    egui::Rect::from_center_size(r.center(), vec2(22.0, 22.0)),
+                    f.kind,
+                    &crate::kinds::ext(&f.path),
+                    p,
+                ),
             }
             let name = crate::app::file_name(&f.path);
             let folder = f.path.parent().map(friendly_folder).unwrap_or_default();
@@ -472,11 +486,15 @@ impl Clean {
                 }
             });
             if let Some((t, why)) = tag {
-                Frame::new().fill(p.accent_soft).corner_radius(5).inner_margin(Margin::symmetric(6, 1)).show(ui, |ui| {
-                    ui.label(RichText::new(t).size(11.0).color(p.text));
-                })
-                .response
-                .on_hover_text(why);
+                Frame::new()
+                    .fill(p.accent_soft)
+                    .corner_radius(5)
+                    .inner_margin(Margin::symmetric(6, 1))
+                    .show(ui, |ui| {
+                        ui.label(RichText::new(t).size(11.0).color(p.text));
+                    })
+                    .response
+                    .on_hover_text(why);
             }
             if can_keep
                 && ui
@@ -493,7 +511,8 @@ impl Clean {
             });
         });
         if focused {
-            ui.painter().set(bg, egui::Shape::rect_filled(line.response.rect.expand2(vec2(6.0, 1.0)), CornerRadius::same(6), p.accent_soft));
+            ui.painter()
+                .set(bg, egui::Shape::rect_filled(line.response.rect.expand2(vec2(6.0, 1.0)), CornerRadius::same(6), p.accent_soft));
         }
         keep_clicked
     }

@@ -202,10 +202,7 @@ impl Names {
 
     /// Like `find`, with filters checked against `files` (the index these names came from).
     pub fn find_in(&self, q: &Query, files: &[FileRec], now: i64, limit: usize) -> Vec<usize> {
-        let ok = |i: usize| {
-            !q.has_filters()
-                || files.get(i).is_some_and(|f| q.allows(self.name(i), f.size, f.modified, f.kind, now))
-        };
+        let ok = |i: usize| !q.has_filters() || files.get(i).is_some_and(|f| q.allows(self.name(i), f.size, f.modified, f.kind, now));
         let mut words: Vec<&str> = q.words.iter().map(String::as_str).collect();
         if words.is_empty() {
             if !q.has_filters() {

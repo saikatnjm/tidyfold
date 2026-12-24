@@ -137,7 +137,10 @@ pub fn original_rank(f: &FileRec) -> (bool, bool, i64, usize, std::path::PathBuf
 pub fn looks_like_copy(path: &Path) -> bool {
     let stem = path.file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
     // "(1)" to "(99)": what browsers and file managers add. "(2024)" is a year, not a copy.
-    let numbered = stem.strip_suffix(')').and_then(|s| s.rsplit_once('(')).is_some_and(|(_, n)| (1..=2).contains(&n.len()) && n.chars().all(|c| c.is_ascii_digit()));
+    let numbered = stem
+        .strip_suffix(')')
+        .and_then(|s| s.rsplit_once('('))
+        .is_some_and(|(_, n)| (1..=2).contains(&n.len()) && n.chars().all(|c| c.is_ascii_digit()));
     numbered
         || stem.starts_with("copy of ")
         || [" - copy", "_copy", "-copy", " copy"].iter().any(|t| stem.ends_with(t) && stem.len() > t.len())

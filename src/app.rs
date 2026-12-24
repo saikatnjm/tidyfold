@@ -2,13 +2,13 @@
 use crate::clean::Clean;
 use crate::fsops::{self, Entry, Sort};
 use crate::icons::{self, Glyph};
-use crate::info::{self, Ask, Target};
-use crate::preview::Preview;
-use crate::thumbs::Thumbs;
 use crate::index::{self, FileRec, Index};
+use crate::info::{self, Ask, Target};
 use crate::kinds::{self, Kind};
 use crate::places::{self, Std};
+use crate::preview::Preview;
 use crate::theme::{self, Pal};
+use crate::thumbs::Thumbs;
 use crate::time;
 use crate::trash::{self, Trashed};
 use eframe::egui::{
@@ -35,7 +35,8 @@ pub enum Cat {
 }
 
 impl Cat {
-    pub const ALL: [Cat; 8] = [Cat::Recent, Cat::Images, Cat::Screenshots, Cat::Videos, Cat::Audio, Cat::Documents, Cat::Downloads, Cat::Apps];
+    pub const ALL: [Cat; 8] =
+        [Cat::Recent, Cat::Images, Cat::Screenshots, Cat::Videos, Cat::Audio, Cat::Documents, Cat::Downloads, Cat::Apps];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -83,7 +84,7 @@ const RECENT_DAYS: i64 = 14;
 
 /// A copy or move running in the background.
 struct PasteJob {
-    rx: Receiver<(Vec<PathBuf>, Vec<String>)>,
+    rx: Receiver<(Vec<Pair>, Vec<String>)>,
     progress: Arc<fsops::Progress>,
     /// Bytes to copy in all (0 until counted).
     total: Arc<AtomicU64>,
@@ -92,6 +93,22 @@ struct PasteJob {
 
 /// A drive's (total, free) bytes.
 type Space = (u64, u64);
+
+/// (old path, new path) of a file that was moved, copied or renamed.
+type Pair = (PathBuf, PathBuf);
+
+/// Something Ctrl+Z can take back.
+enum Undo {
+    Trash(Vec<Trashed>),
+    /// Renamed in place, (old path, new path): one file or many at once.
+    Renamed(Vec<(PathBuf, PathBuf)>),
+    /// Moved to another folder, (old path, new path).
+    Moved(Vec<(PathBuf, PathBuf)>),
+    /// New copies; taking them back sends them to the Trash.
+    Copied(Vec<PathBuf>),
+    /// A new folder; taken back only while it's still empty.
+    Created(PathBuf),
+}
 
 /// Each path sent to the Trash, and how it went.
 type TrashDone = Vec<(PathBuf, Result<Trashed, String>)>;
@@ -175,8 +192,10 @@ pub struct App {
     anchor: Option<usize>,
     reveal: Option<PathBuf>,
     clipboard: Option<(Vec<PathBuf>, bool)>,
-    undo: Vec<Vec<Trashed>>,
+    undo: Vec<Undo>,
     trash_rx: Option<Receiver<TrashDone>>,
+    /// The running Trash job is Undo taking back a paste, so it isn't undoable itself.
+    trash_is_undo: bool,
     paste_job: Option<PasteJob>,
     /// For background work started outside `update` to wake the window.
     ctx: Option<egui::Context>,
@@ -193,11 +212,19 @@ pub struct App {
     apps_rx: Option<Receiver<Vec<crate::apps::AppInfo>>>,
     /// The app whose "Uninstall" dialog is open.
     uninstall: Option<crate::apps::AppInfo>,
+    /// The About window is open.
+    about: bool,
     toast: Option<Toast>,
     rename: Option<(PathBuf, String, bool)>,
     rename_many: Option<RenameMany>,
     /// The apps offered in "Open with" for the file whose menu is open.
     openers: Option<(PathBuf, Vec<PathBuf>)>,
+    /// Where a selection box started and what was selected before it (kept with Ctrl).
+    band: Option<(egui::Pos2, HashSet<PathBuf>)>,
+    /// The moving end of a Shift+arrow selection.
+    cursor: Option<usize>,
+    /// Where each file on screen was drawn this frame, for the selection box.
+    item_rects: Vec<(usize, Rect)>,
     new_folder: Option<(String, bool)>,
     location: Option<String>,
     props: Option<Props>,
@@ -294,6 +321,12 @@ impl App {
             rename: None,
             rename_many: None,
             openers: None,
+            band: None,
+            // TIDYFOLD_ABOUT opens it, for screenshots.
+            about: std::env::var_os("TIDYFOLD_ABOUT").is_some(),
+            trash_is_undo: false,
+            cursor: None,
+            item_rects: Vec::new(),
             new_folder: None,
             location: None,
             props: None,
@@ -368,7 +401,9 @@ impl App {
             .iter()
             .filter(|e| e.is_dir && !self.dir_sizes.contains_key(&e.path))
             .map(|e| e.path.clone())
-            .filter(|p| !(cfg!(unix) && [Path::new("/proc"), Path::new("/sys"), Path::new("/dev"), Path::new("/run")].contains(&p.as_path())))
+            .filter(|p| {
+                !(cfg!(unix) && [Path::new("/proc"), Path::new("/sys"), Path::new("/dev"), Path::new("/run")].contains(&p.as_path()))
+            })
             .collect();
         if dirs.is_empty() {
             return;
@@ -591,6 +626,7 @@ impl App {
         self.view_scroll = (0.0, 0.0);
         self.selected.clear();
         self.anchor = None;
+        self.cursor = None;
         self.reload();
     }
 
@@ -624,7 +660,10 @@ impl App {
         for e in self.items.iter_mut().filter(|e| e.is_dir) {
             e.size = self.dir_sizes.get(&e.path).copied().unwrap_or(0);
         }
-        if self.dir_sizes_rx.is_none() && matches!(self.view, View::Folder(_)) && self.items.iter().any(|e| e.is_dir && !self.dir_sizes.contains_key(&e.path)) {
+        if self.dir_sizes_rx.is_none()
+            && matches!(self.view, View::Folder(_))
+            && self.items.iter().any(|e| e.is_dir && !self.dir_sizes.contains_key(&e.path))
+        {
             self.count_dir_sizes();
         }
         self.refilter();
@@ -635,7 +674,9 @@ impl App {
         let now = time::now();
         let source: Vec<Entry> = if self.search_all && !q.is_empty() {
             match &self.index {
-                Some(idx) => self.names.find_in(&q, &idx.files, now, 5000).into_iter().filter_map(|i| idx.files.get(i)).map(rec_entry).collect(),
+                Some(idx) => {
+                    self.names.find_in(&q, &idx.files, now, 5000).into_iter().filter_map(|i| idx.files.get(i)).map(rec_entry).collect()
+                }
                 None => Vec::new(),
             }
         } else {
@@ -657,7 +698,11 @@ impl App {
     /// The sort in use. Categories keep their own, newest first by default: that's what people
     /// expect from "Images" or "Downloads", and the header and menu then say so honestly.
     fn order(&self) -> (Sort, bool) {
-        if matches!(self.view, View::Category(_)) { self.cat_sort } else { (self.sort, self.ascending) }
+        if matches!(self.view, View::Category(_)) {
+            self.cat_sort
+        } else {
+            (self.sort, self.ascending)
+        }
     }
 
     fn set_order(&mut self, by: Sort, asc: bool) {
@@ -760,7 +805,15 @@ impl App {
                 let paths: Vec<PathBuf> = self.shown.iter().filter(|e| picked.contains(&e.path)).map(|e| e.path.clone()).collect();
                 if paths.len() > 1 {
                     let base = self.current_dir().map(file_name).unwrap_or_else(|| "File".into());
-                    self.rename_many = Some(RenameMany { paths, number: false, find: String::new(), with: String::new(), base, start: "1".into(), first: true });
+                    self.rename_many = Some(RenameMany {
+                        paths,
+                        number: false,
+                        find: String::new(),
+                        with: String::new(),
+                        base,
+                        start: "1".into(),
+                        first: true,
+                    });
                     self.dialog_error = None;
                 }
             }
@@ -819,7 +872,7 @@ impl App {
             for p in &paths {
                 let r = if cut { fsops::move_into(p, &dir, &pr) } else { fsops::copy_into(p, &dir, &pr) };
                 match r {
-                    Ok(to) => done.push(to),
+                    Ok(to) => done.push((p.clone(), to)),
                     Err(e) => errors.push(e),
                 }
                 if pr.stop.load(Ordering::Relaxed) {
@@ -832,10 +885,16 @@ impl App {
         self.paste_job = Some(PasteJob { rx, progress, total, cut });
     }
 
-    fn finish_paste(&mut self, ctx: &egui::Context, job: PasteJob, done: Vec<PathBuf>, errors: Vec<String>) {
+    fn finish_paste(&mut self, ctx: &egui::Context, job: PasteJob, pairs: Vec<(PathBuf, PathBuf)>, errors: Vec<String>) {
         self.mark_changed();
         self.check_space(ctx);
         self.reload();
+        // A move onto its own folder "lands" where it was: nothing to undo for those.
+        let pairs: Vec<(PathBuf, PathBuf)> = pairs.into_iter().filter(|(a, b)| a != b).collect();
+        let done: Vec<PathBuf> = pairs.iter().map(|(_, to)| to.clone()).collect();
+        if !pairs.is_empty() {
+            self.undo.push(if job.cut { Undo::Moved(pairs) } else { Undo::Copied(done.clone()) });
+        }
         // Select what landed here (not what went into a subfolder, or while you were elsewhere).
         self.selected = done.iter().filter(|d| self.shown.iter().any(|e| &e.path == *d)).cloned().collect();
         // A cut that didn't finish (stopped, disk full) stays on the clipboard to try again.
@@ -852,7 +911,7 @@ impl App {
                 Some(e) => format!("{verb} {}; {} failed: {e}", done.len(), errors.len()),
             }
         };
-        self.say(text, false, ctx);
+        self.say(text, !done.is_empty(), ctx);
     }
 
     /// Moves to the Trash in the background (Windows' Recycle Bin is slow), then offers Undo.
@@ -908,20 +967,69 @@ impl App {
             Some(e) if n == 0 => format!("Couldn't move to the Trash: {e}"),
             Some(e) => format!("Moved {n} to the Trash; {} couldn't go ({e})", errors.len()),
         };
-        if n > 0 {
-            self.undo.push(moved);
+        if n > 0 && !self.trash_is_undo {
+            self.undo.push(Undo::Trash(moved));
         }
+        self.trash_is_undo = false;
         self.toast = Some(Toast { text, undo: undoable && n > 0, until: f64::INFINITY });
     }
 
     fn undo(&mut self, ctx: &egui::Context) {
-        let Some(batch) = self.undo.pop() else { return };
-        let (mut back, mut errors) = (Vec::new(), Vec::new());
-        for t in &batch {
-            match t.restore() {
-                Ok(()) => back.push(t.from.clone()),
-                Err(e) => errors.push(e),
+        let Some(last) = self.undo.pop() else {
+            self.say("Nothing to undo".into(), false, ctx);
+            return;
+        };
+        let (mut back, mut errors): (Vec<PathBuf>, Vec<String>) = (Vec::new(), Vec::new());
+        match last {
+            Undo::Trash(batch) => {
+                for t in &batch {
+                    match t.restore() {
+                        Ok(()) => back.push(t.from.clone()),
+                        Err(e) => errors.push(e),
+                    }
+                }
             }
+            Undo::Renamed(pairs) => {
+                // Through rename_many: swaps work and nothing is ever overwritten.
+                let now: Vec<PathBuf> = pairs.iter().map(|(_, to)| to.clone()).collect();
+                let old: Vec<String> = pairs.iter().map(|(from, _)| file_name(from)).collect();
+                match fsops::rename_many(&now, &old) {
+                    Ok(v) => back = v,
+                    Err(e) => errors.push(e),
+                }
+            }
+            Undo::Moved(pairs) => {
+                for (from, to) in pairs.iter().rev() {
+                    if std::fs::symlink_metadata(from).is_ok() {
+                        errors.push(format!("something named “{}” is back in its old place", file_name(from)));
+                    } else {
+                        match std::fs::rename(to, from) {
+                            Ok(()) => back.push(from.clone()),
+                            Err(e) if e.kind() == std::io::ErrorKind::CrossesDevices => {
+                                errors.push(format!("can't move “{}” back between drives", file_name(from)))
+                            }
+                            Err(e) => errors.push(format!("“{}”: {e}", file_name(to))),
+                        }
+                    }
+                }
+            }
+            Undo::Copied(copies) => {
+                if self.trash_rx.is_some() {
+                    self.undo.push(Undo::Copied(copies));
+                    self.say("Still moving things to the Trash; try again in a moment".into(), false, ctx);
+                    return;
+                }
+                let n = copies.len();
+                // Taking back a paste isn't itself something to undo.
+                self.trash_is_undo = true;
+                self.start_trash(ctx, copies);
+                self.say(format!("Moving the {} pasted to the Trash", count(n, "item")), false, ctx);
+                return;
+            }
+            Undo::Created(dir) => match std::fs::remove_dir(&dir) {
+                Ok(()) => back.push(dir),
+                Err(_) => errors.push(format!("“{}” isn't empty any more", file_name(&dir))),
+            },
         }
         self.index_stale = true;
         self.reload();
@@ -947,13 +1055,19 @@ impl App {
     fn keys(&mut self, ctx: &egui::Context) -> Vec<Action> {
         let mut out = Vec::new();
         let typing = ctx.memory(|m| m.focused().is_some());
-        let dialog = self.rename.is_some() || self.rename_many.is_some() || self.new_folder.is_some() || self.props.is_some() || self.uninstall.is_some();
+        let dialog = self.rename.is_some()
+            || self.rename_many.is_some()
+            || self.new_folder.is_some()
+            || self.props.is_some()
+            || self.uninstall.is_some()
+            || self.about;
         if self.quick {
             ctx.input_mut(|i| {
                 if i.consume_key(egui::Modifiers::NONE, Key::Escape) || i.consume_key(egui::Modifiers::NONE, Key::Space) {
                     self.quick = false;
                 }
-                let step = if i.consume_key(egui::Modifiers::NONE, Key::ArrowRight) || i.consume_key(egui::Modifiers::NONE, Key::ArrowDown) {
+                let step = if i.consume_key(egui::Modifiers::NONE, Key::ArrowRight) || i.consume_key(egui::Modifiers::NONE, Key::ArrowDown)
+                {
                     1
                 } else if i.consume_key(egui::Modifiers::NONE, Key::ArrowLeft) || i.consume_key(egui::Modifiers::NONE, Key::ArrowUp) {
                     -1
@@ -970,6 +1084,9 @@ impl App {
             if i.consume_key(egui::Modifiers::COMMAND, Key::I) {
                 self.show_info = !self.show_info;
             }
+            if i.consume_key(egui::Modifiers::NONE, Key::F1) {
+                self.about = !self.about;
+            }
             if i.consume_key(egui::Modifiers::COMMAND, Key::F) {
                 self.focus_search = true;
             }
@@ -982,7 +1099,8 @@ impl App {
                 return;
             }
             // Typing letters jumps to the first file whose name starts with them (like Finder).
-            let typed: String = i.events.iter().filter_map(|e| if let egui::Event::Text(t) = e { Some(t.as_str()) } else { None }).collect();
+            let typed: String =
+                i.events.iter().filter_map(|e| if let egui::Event::Text(t) = e { Some(t.as_str()) } else { None }).collect();
             if !typed.is_empty() && !i.modifiers.command && self.view != View::Clean {
                 let fresh = i.time - self.jump.1 > 1.0;
                 if fresh {
@@ -997,9 +1115,18 @@ impl App {
                         let path = self.shown[at].path.clone();
                         self.selected = HashSet::from([path.clone()]);
                         self.anchor = Some(at);
+                        self.cursor = None;
                         self.reveal = Some(path);
                     }
                 }
+            }
+            // Shift+arrows grow the selection. Checked before the plain arrows,
+            // which would take Shift+arrow too.
+            if i.consume_key(egui::Modifiers::SHIFT, Key::ArrowDown) {
+                self.extend_selection(1);
+            }
+            if i.consume_key(egui::Modifiers::SHIFT, Key::ArrowUp) {
+                self.extend_selection(-1);
             }
             // Up and down move the preview through the list, in every view.
             if i.consume_key(egui::Modifiers::NONE, Key::ArrowDown) {
@@ -1008,7 +1135,23 @@ impl App {
             if i.consume_key(egui::Modifiers::NONE, Key::ArrowUp) {
                 self.step_selection(-1);
             }
+            // Home and End jump to the ends.
+            if i.consume_key(egui::Modifiers::NONE, Key::Home) {
+                self.select_at(0);
+            }
+            if i.consume_key(egui::Modifiers::NONE, Key::End) {
+                self.select_at(self.shown.len().wrapping_sub(1));
+            }
             let cmd = egui::Modifiers::COMMAND;
+            if i.consume_key(cmd, Key::Num1) {
+                self.grid = true;
+            }
+            if i.consume_key(cmd, Key::Num2) {
+                self.grid = false;
+            }
+            if i.consume_key(cmd | egui::Modifiers::SHIFT, Key::C) {
+                out.push(Action::CopyPath);
+            }
             // The window turns Ctrl+C/X/V into clipboard events rather than key presses (Paste
             // only when the system clipboard holds something, which Copy and Cut make sure of).
             for e in &i.events {
@@ -1062,7 +1205,8 @@ impl App {
             if i.consume_key(egui::Modifiers::NONE, Key::F5) {
                 self.refresh();
             }
-            let one = if self.view == View::Clean { self.clean.as_ref().is_some_and(|c| c.focus.is_some()) } else { self.picked().len() == 1 };
+            let one =
+                if self.view == View::Clean { self.clean.as_ref().is_some_and(|c| c.focus.is_some()) } else { self.picked().len() == 1 };
             // A space typed in the middle of a name jump is part of the name, not Quick Look.
             let jumping = self.jump.1 == i.time && self.jump.0.ends_with(' ');
             if i.consume_key(egui::Modifiers::NONE, Key::Space) && one && !jumping {
@@ -1097,6 +1241,25 @@ impl App {
                     let (r, _) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::hover());
                     icons::paint(ui.painter(), r, Kind::Folder, "", p);
                     ui.label(RichText::new(crate::APP_NAME).size(17.0).strong());
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.menu_button(RichText::new("•••").color(p.muted), |ui| {
+                            if ui.button("About Tidyfold").clicked() {
+                                self.about = true;
+                            }
+                            ui.separator();
+                            if ui.button("Star on GitHub").clicked() {
+                                open_path(Path::new(REPO_URL));
+                            }
+                            if ui.button("Buy me a coffee").clicked() {
+                                open_path(Path::new(COFFEE_URL));
+                            }
+                            if ui.button("Report a problem").clicked() {
+                                open_path(Path::new(&format!("{REPO_URL}/issues/new/choose")));
+                            }
+                        })
+                        .response
+                        .on_hover_text("About, GitHub, support (F1)");
+                    });
                 });
                 ui.add_space(12.0);
 
@@ -1141,8 +1304,9 @@ impl App {
                             let sel = self.view == View::Folder(fav.clone()) && !self.search_all;
                             let name = file_name(&fav);
                             let missing = !fav.is_dir();
-                            let resp = side_row(ui, p, sel, if missing { p.muted } else { p.accent }, &name, if missing { "gone" } else { "" })
-                                .on_hover_text(format!("{}\nRight-click to remove", fav.display()));
+                            let resp =
+                                side_row(ui, p, sel, if missing { p.muted } else { p.accent }, &name, if missing { "gone" } else { "" })
+                                    .on_hover_text(format!("{}\nRight-click to remove", fav.display()));
                             if resp.clicked() && !missing {
                                 actions.push(Action::Go(View::Folder(fav.clone())));
                             }
@@ -1235,7 +1399,13 @@ impl App {
                     }
                     ui.add_space(4.0);
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if tool(ui, p, Glyph::Info, true, if self.show_info { "Hide details (Ctrl+I)" } else { "Show preview and details (Ctrl+I)" }) {
+                        if tool(
+                            ui,
+                            p,
+                            Glyph::Info,
+                            true,
+                            if self.show_info { "Hide details (Ctrl+I)" } else { "Show preview and details (Ctrl+I)" },
+                        ) {
                             self.show_info = !self.show_info;
                         }
                         if self.view != View::Clean {
@@ -1355,22 +1525,50 @@ impl App {
                     cur = c.parent();
                 }
                 crumbs.reverse();
-                // Long paths: keep the first and the last few.
-                let skip = crumbs.len().saturating_sub(5);
-                for (i, (name, path)) in crumbs.iter().enumerate() {
-                    if i > 0 && i <= skip {
-                        if i == 1 {
-                            ui.label(RichText::new("›  …").color(p.muted));
-                        }
-                        continue;
+                // Show as many of the last folders as fit before the search box; "…" stands for
+                // the rest. Anything still too wide is clipped, never drawn under the search box.
+                let avail = ui.available_width();
+                ui.shrink_clip_rect(ui.available_rect_before_wrap());
+                let style = |last: bool, name: &str| {
+                    let t = RichText::new(name).size(if last { 15.5 } else { 13.5 }).color(if last { p.text } else { p.muted });
+                    if last {
+                        t.strong()
+                    } else {
+                        t
                     }
-                    if i > 0 {
+                };
+                let gap = ui.spacing().item_spacing.x;
+                let pad = ui.spacing().button_padding.x * 2.0;
+                let measure = |t: RichText| {
+                    egui::WidgetText::from(t)
+                        .into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Button)
+                        .size()
+                        .x
+                };
+                let sep = measure(RichText::new("›")) + gap;
+                let dots = measure(RichText::new("›  …")) + gap;
+                let n = crumbs.len();
+                let mut first = n - 1;
+                let mut used = measure(style(true, &crumbs[n - 1].0)) + pad + gap;
+                while first > 0 {
+                    let w = measure(style(false, &crumbs[first - 1].0)) + pad + gap + sep;
+                    let more = if first - 1 > 0 { dots } else { 0.0 };
+                    if used + w + more > avail {
+                        break;
+                    }
+                    used += w;
+                    first -= 1;
+                }
+                if first > 0 {
+                    ui.label(RichText::new("…").color(p.muted)).on_hover_text(crumbs[first - 1].1.display().to_string());
+                }
+                for (i, (name, path)) in crumbs.iter().enumerate().skip(first) {
+                    if i > first || first > 0 {
                         ui.label(RichText::new("›").color(p.muted));
                     }
-                    let last = i + 1 == crumbs.len();
-                    let text = RichText::new(name).size(if last { 15.5 } else { 13.5 }).color(if last { p.text } else { p.muted });
-                    let text = if last { text.strong() } else { text };
-                    if ui.add(Button::new(text).frame(false)).on_hover_text("Click to open · Ctrl+L to type a path").clicked() {
+                    let last = i + 1 == n;
+                    if ui.add(Button::new(style(last, name)).frame(false)).on_hover_text("Click to open · Ctrl+L to type a path").clicked()
+                    {
                         if last {
                             self.location = Some(path.display().to_string());
                         } else {
@@ -1438,7 +1636,11 @@ impl App {
                         let frac = if total > 0 { (done as f32 / total as f32).min(1.0) } else { 0.0 };
                         ui.add(egui::ProgressBar::new(frac).desired_width(120.0).desired_height(6.0).fill(p.accent));
                         let verb = if job.cut { "Moving" } else { "Copying" };
-                        let what = if total > 0 { format!("{verb}… {} of {}", time::size(done), time::size(total)) } else { format!("{verb}…") };
+                        let what = if total > 0 {
+                            format!("{verb}… {} of {}", time::size(done), time::size(total))
+                        } else {
+                            format!("{verb}…")
+                        };
                         ui.label(RichText::new(what).color(p.muted).size(12.0));
                     } else if self.index_rx.is_some() {
                         let n = self.index_seen.load(Ordering::Relaxed);
@@ -1511,14 +1713,17 @@ impl App {
             for e in &self.shown[lo..=hi] {
                 self.selected.insert(e.path.clone());
             }
+            self.cursor = Some(i);
         } else if mods.command {
             if !self.selected.remove(&path) {
                 self.selected.insert(path);
             }
             self.anchor = Some(i);
+            self.cursor = None;
         } else {
             self.selected = HashSet::from([path]);
             self.anchor = Some(i);
+            self.cursor = None;
         }
     }
 
@@ -1528,6 +1733,7 @@ impl App {
         if !self.selected.contains(&path) {
             self.selected = HashSet::from([path.clone()]);
             self.anchor = Some(i);
+            self.cursor = None;
         }
         let many = self.selected.len() > 1;
         if !many && ui.button("Open").clicked() {
@@ -1605,8 +1811,11 @@ impl App {
                 let list = crate::apps::openers(apps, path).into_iter().take(keep).map(|a| a.path.clone()).collect();
                 self.openers = Some((path.to_path_buf(), list));
             }
-            let chosen: Vec<&crate::apps::AppInfo> =
-                self.openers.as_ref().map(|(_, l)| l.iter().filter_map(|p| apps.iter().find(|a| &a.path == p)).collect()).unwrap_or_default();
+            let chosen: Vec<&crate::apps::AppInfo> = self
+                .openers
+                .as_ref()
+                .map(|(_, l)| l.iter().filter_map(|p| apps.iter().find(|a| &a.path == p)).collect())
+                .unwrap_or_default();
             if chosen.is_empty() {
                 ui.label(RichText::new("No app says it opens this").weak());
             }
@@ -1632,6 +1841,7 @@ impl App {
             if !self.selected.contains(&path) {
                 self.selected = HashSet::from([path]);
                 self.anchor = Some(i);
+                self.cursor = None;
             }
             egui::DragAndDrop::set_payload(ui.ctx(), Dragged(self.picked()));
         }
@@ -1692,6 +1902,7 @@ impl App {
                         break;
                     }
                     let rect = Rect::from_min_size(row_rect.min + vec2(col as f32 * (cw + gap) + gap / 2.0, 0.0), vec2(cw, ch)).shrink(3.0);
+                    self.item_rects.push((i, rect));
                     let id = ui.scope_id().with(("cell", &self.shown[i].path));
                     let resp = ui.interact(rect, id, Sense::click_and_drag());
                     self.drag_and_drop(ui, i, &resp, rect, p, actions);
@@ -1720,7 +1931,8 @@ impl App {
                         painter.rect_filled(icon, CornerRadius::same(6), p.bg.gamma_multiply(0.5));
                     }
                     let ink = if sel { Color32::WHITE } else { p.text };
-                    let mut job = egui::text::LayoutJob::simple(two_lines(&e.name, 17), FontId::proportional(12.5), ink, rect.width() - 14.0);
+                    let mut job =
+                        egui::text::LayoutJob::simple(two_lines(&e.name, 17), FontId::proportional(12.5), ink, rect.width() - 14.0);
                     job.halign = Align::Center;
                     job.wrap.max_rows = 2;
                     job.wrap.overflow_character = Some('…');
@@ -1745,7 +1957,7 @@ impl App {
             }
         });
         self.view_scroll = (out.state.clamped_offset().y, out.inner_rect.height());
-        self.background(bg, clicked_any, actions);
+        self.background(ui, bg, clicked_any, actions);
     }
 
     fn list_view(&mut self, ui: &mut egui::Ui, p: &Pal, actions: &mut Vec<Action>, show_place: bool) {
@@ -1802,6 +2014,7 @@ impl App {
             for i in range {
                 let (rect, resp) = ui.allocate_exact_size(vec2(width, rh), Sense::click_and_drag());
                 self.take_reveal(ui, i, rect);
+                self.item_rects.push((i, rect));
                 self.drag_and_drop(ui, i, &resp, rect, p, actions);
                 let e = &self.shown[i];
                 let sel = self.selected.contains(&e.path);
@@ -1818,13 +2031,7 @@ impl App {
                 if let Some(tex) = self.thumbs.get(&e.path, e.modified, e.size, ui.ctx()) {
                     paint_thumb(&painter, small, tex, p);
                 } else {
-                    icons::paint(
-                    &painter,
-                    small,
-                    e.kind,
-                    &kinds::ext(&e.path),
-                    p,
-                );
+                    icons::paint(&painter, small, e.kind, &kinds::ext(&e.path), p);
                 }
                 let font = FontId::proportional(13.0);
                 let clip = |w: f32| {
@@ -1832,7 +2039,10 @@ impl App {
                 };
                 // Long names end in "…" before the next column instead of running into it.
                 let mut job = egui::text::LayoutJob::simple_singleline(e.name.clone(), font.clone(), p.text);
-                job.wrap = egui::text::TextWrapping { max_width: name_w - 42.0, max_rows: 1, break_anywhere: true, overflow_character: Some('…') };
+                job.wrap =
+                    egui::text::TextWrapping {
+                        max_width: name_w - 42.0, max_rows: 1, break_anywhere: true, overflow_character: Some('…')
+                    };
                 let galley = ui.fonts_mut(|f| f.layout_job(job));
                 painter.galley(pos2(x + 30.0, rect.center().y - galley.size().y / 2.0), galley, p.text);
                 x += name_w;
@@ -1869,18 +2079,54 @@ impl App {
             }
         });
         self.view_scroll = (out.state.clamped_offset().y, out.inner_rect.height());
-        self.background(bg, clicked_any, actions);
+        self.background(ui, bg, clicked_any, actions);
     }
 
     /// The empty space around the files: a click clears the selection, right-click offers New folder and Paste.
     /// The empty space behind the files: a click there clears the selection, a right-click offers
     /// New folder and Paste. It must be registered *before* the files, so it sits underneath them;
     /// egui gives a click to the last widget added, and on top it would swallow every click.
-    fn background_area(&self, ui: &egui::Ui) -> egui::Response {
-        ui.interact(ui.available_rect_before_wrap(), ui.scope_id().with("background"), Sense::click())
+    fn background_area(&mut self, ui: &egui::Ui) -> egui::Response {
+        self.item_rects.clear();
+        ui.interact(ui.available_rect_before_wrap(), ui.scope_id().with("background"), Sense::click_and_drag())
     }
 
-    fn background(&mut self, resp: egui::Response, clicked_item: bool, actions: &mut Vec<Action>) {
+    fn background(&mut self, ui: &egui::Ui, resp: egui::Response, clicked_item: bool, actions: &mut Vec<Action>) {
+        // Dragging over empty space draws a box; what it touches is selected (Ctrl adds to the
+        // selection). Only the rows on screen can be reached, as in any file manager.
+        if resp.drag_started_by(egui::PointerButton::Primary) {
+            if let Some(start) = ui.input(|i| i.pointer.press_origin()) {
+                let keep = if ui.input(|i| i.modifiers.command) { self.selected.clone() } else { HashSet::new() };
+                self.band = Some((start, keep));
+            }
+        }
+        if let (Some((start, keep)), Some(now)) = (&self.band, ui.input(|i| i.pointer.latest_pos())) {
+            let area = Rect::from_two_pos(*start, now);
+            let p = theme::pal(ui.ctx());
+            ui.painter().rect(
+                area,
+                CornerRadius::same(3),
+                p.accent.gamma_multiply(0.12),
+                Stroke::new(1.0, p.accent),
+                egui::StrokeKind::Inside,
+            );
+            let mut sel = keep.clone();
+            for (i, r) in &self.item_rects {
+                if r.intersects(area) {
+                    if let Some(e) = self.shown.get(*i) {
+                        sel.insert(e.path.clone());
+                    }
+                }
+            }
+            self.selected = sel;
+            if let Some((i, _)) = self.item_rects.iter().find(|(_, r)| r.intersects(area)) {
+                self.anchor = Some(*i);
+                self.cursor = None;
+            }
+        }
+        if self.band.is_some() && (resp.drag_stopped() || !ui.input(|i| i.pointer.primary_down())) {
+            self.band = None;
+        }
         // Right-clicking empty space is about the folder, so its menu acts on the folder.
         if (resp.clicked() || resp.secondary_clicked()) && !clicked_item {
             self.selected.clear();
@@ -1893,78 +2139,98 @@ impl App {
     /// Installed apps, biggest first: open one, or remove what you don't use.
     fn apps_view(&mut self, ui: &mut egui::Ui, p: &Pal, ctx: &egui::Context) {
         let mut trash = None;
-        egui::CentralPanel::default().frame(Frame::new().fill(p.bg).inner_margin(Margin { left: 24, right: 24, top: 8, bottom: 0 })).show(ui, |ui| {
-            let Some(list) = &self.apps else {
-                ui.add_space(40.0);
-                ui.vertical_centered(|ui| {
-                    ui.spinner();
-                    ui.label(RichText::new("Looking at your apps…").color(p.muted));
-                });
-                return;
-            };
-            let q = self.search.trim().to_lowercase();
-            let shown: Vec<&crate::apps::AppInfo> = list.iter().filter(|a| q.is_empty() || a.name.to_lowercase().contains(&q)).collect();
-            let total: u64 = list.iter().filter_map(|a| a.size).sum();
-            ui.label(RichText::new("Apps").size(22.0));
-            ui.label(RichText::new(format!("{} installed · {} in all · biggest first", list.len(), time::size(total))).color(p.muted));
-            ui.add_space(10.0);
-            if shown.is_empty() {
-                ui.label(RichText::new("No apps match your search").color(p.muted));
-                return;
-            }
-            let rh = 52.0;
-            egui::ScrollArea::vertical().auto_shrink([false, false]).show_rows(ui, rh, shown.len(), |ui, range| {
-                for app in &shown[range] {
-                    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), rh), Sense::hover());
-                    let painter = ui.painter_at(rect);
-                    if resp.hovered() {
-                        painter.rect_filled(rect, CornerRadius::same(10), p.hover);
-                    }
-                    let icon = Rect::from_center_size(pos2(rect.left() + 28.0, rect.center().y), vec2(36.0, 36.0));
-                    let tex = app.icon.as_ref().and_then(|i| {
-                        let m = std::fs::metadata(i).ok()?;
-                        let modified = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs() as i64);
-                        self.thumbs.get(i, modified, m.len(), ctx)
+        egui::CentralPanel::default().frame(Frame::new().fill(p.bg).inner_margin(Margin { left: 24, right: 24, top: 8, bottom: 0 })).show(
+            ui,
+            |ui| {
+                let Some(list) = &self.apps else {
+                    ui.add_space(40.0);
+                    ui.vertical_centered(|ui| {
+                        ui.spinner();
+                        ui.label(RichText::new("Looking at your apps…").color(p.muted));
                     });
-                    match tex {
-                        Some(t) => {
-                            painter.image(t.id(), icon, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
-                        }
-                        None => icons::paint(&painter, icon, Kind::App, "", p),
-                    }
-                    let x = rect.left() + 58.0;
-                    painter.text(pos2(x, rect.center().y - 9.0), Align2::LEFT_CENTER, &app.name, FontId::proportional(14.5), p.text);
-                    painter.text(pos2(x, rect.center().y + 10.0), Align2::LEFT_CENTER, app.source.label(), FontId::proportional(11.5), p.muted);
-                    let size = app.size.map_or("–".to_string(), time::size);
-                    painter.text(pos2(rect.right() - 16.0, rect.center().y), Align2::RIGHT_CENTER, size, FontId::proportional(13.0), p.muted);
-                    // Open and Uninstall show on the row under the pointer.
-                    if resp.hovered() || ui.rect_contains_pointer(rect) {
-                        let mut b = rect;
-                        b.set_right(rect.right() - 110.0);
-                        b.set_left(b.right() - 200.0);
-                        ui.scope_builder(egui::UiBuilder::new().max_rect(b).layout(Layout::right_to_left(Align::Center)), |ui| {
-                            let removable = !matches!(app.source, crate::apps::Source::Other);
-                            if removable && ui.button("Uninstall…").clicked() {
-                                match app.source {
-                                    crate::apps::Source::Bundle => trash = Some(app.path.clone()),
-                                    crate::apps::Source::Windows => {
-                                        if let Some(page) = crate::apps::uninstall_page() {
-                                            open_path(Path::new(page));
-                                        }
-                                    }
-                                    _ => self.uninstall = Some((*app).clone()),
-                                }
-                            }
-                            if !cfg!(windows) && ui.button("Open").clicked() {
-                                if let Err(e) = crate::apps::launch(app) {
-                                    self.toast = Some(Toast { text: e, undo: false, until: ui.input(|i| i.time) + 4.0 });
-                                }
-                            }
-                        });
-                    }
+                    return;
+                };
+                let q = self.search.trim().to_lowercase();
+                let shown: Vec<&crate::apps::AppInfo> =
+                    list.iter().filter(|a| q.is_empty() || a.name.to_lowercase().contains(&q)).collect();
+                let total: u64 = list.iter().filter_map(|a| a.size).sum();
+                ui.label(RichText::new("Apps").size(22.0));
+                ui.label(RichText::new(format!("{} installed · {} in all · biggest first", list.len(), time::size(total))).color(p.muted));
+                ui.add_space(10.0);
+                if shown.is_empty() {
+                    ui.label(RichText::new("No apps match your search").color(p.muted));
+                    return;
                 }
-            });
-        });
+                let rh = 52.0;
+                egui::ScrollArea::vertical().auto_shrink([false, false]).show_rows(ui, rh, shown.len(), |ui, range| {
+                    for app in &shown[range] {
+                        let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), rh), Sense::hover());
+                        let painter = ui.painter_at(rect);
+                        if resp.hovered() {
+                            painter.rect_filled(rect, CornerRadius::same(10), p.hover);
+                        }
+                        let icon = Rect::from_center_size(pos2(rect.left() + 28.0, rect.center().y), vec2(36.0, 36.0));
+                        let tex = app.icon.as_ref().and_then(|i| {
+                            let m = std::fs::metadata(i).ok()?;
+                            let modified = m
+                                .modified()
+                                .ok()
+                                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                                .map_or(0, |d| d.as_secs() as i64);
+                            self.thumbs.get(i, modified, m.len(), ctx)
+                        });
+                        match tex {
+                            Some(t) => {
+                                painter.image(t.id(), icon, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+                            }
+                            None => icons::paint(&painter, icon, Kind::App, "", p),
+                        }
+                        let x = rect.left() + 58.0;
+                        painter.text(pos2(x, rect.center().y - 9.0), Align2::LEFT_CENTER, &app.name, FontId::proportional(14.5), p.text);
+                        painter.text(
+                            pos2(x, rect.center().y + 10.0),
+                            Align2::LEFT_CENTER,
+                            app.source.label(),
+                            FontId::proportional(11.5),
+                            p.muted,
+                        );
+                        let size = app.size.map_or("–".to_string(), time::size);
+                        painter.text(
+                            pos2(rect.right() - 16.0, rect.center().y),
+                            Align2::RIGHT_CENTER,
+                            size,
+                            FontId::proportional(13.0),
+                            p.muted,
+                        );
+                        // Open and Uninstall show on the row under the pointer.
+                        if resp.hovered() || ui.rect_contains_pointer(rect) {
+                            let mut b = rect;
+                            b.set_right(rect.right() - 110.0);
+                            b.set_left(b.right() - 200.0);
+                            ui.scope_builder(egui::UiBuilder::new().max_rect(b).layout(Layout::right_to_left(Align::Center)), |ui| {
+                                let removable = !matches!(app.source, crate::apps::Source::Other);
+                                if removable && ui.button("Uninstall…").clicked() {
+                                    match app.source {
+                                        crate::apps::Source::Bundle => trash = Some(app.path.clone()),
+                                        crate::apps::Source::Windows => {
+                                            if let Some(page) = crate::apps::uninstall_page() {
+                                                open_path(Path::new(page));
+                                            }
+                                        }
+                                        _ => self.uninstall = Some((*app).clone()),
+                                    }
+                                }
+                                if !cfg!(windows) && ui.button("Open").clicked() {
+                                    if let Err(e) = crate::apps::launch(app) {
+                                        self.toast = Some(Toast { text: e, undo: false, until: ui.input(|i| i.time) + 4.0 });
+                                    }
+                                }
+                            });
+                        }
+                    }
+                });
+            },
+        );
         // A Mac app is removed by moving it to the Trash, which Undo can put back.
         if let Some(path) = trash {
             if let Some(list) = &mut self.apps {
@@ -1976,6 +2242,55 @@ impl App {
 
     /// How to remove a Linux app: that needs the person's password, so Tidyfold shows the exact
     /// command (and the Software app, when there is one) rather than running it.
+    fn about_dialog(&mut self, ctx: &egui::Context, p: &Pal) {
+        if !self.about {
+            return;
+        }
+        let mut close = ctx.input(|i| i.key_pressed(Key::Escape));
+        modal(ctx, "about", |ui| {
+            ui.set_width(340.0);
+            ui.vertical_centered(|ui| {
+                let (r, _) = ui.allocate_exact_size(vec2(52.0, 52.0), Sense::hover());
+                icons::paint(ui.painter(), r, Kind::Folder, "", p);
+                ui.add_space(6.0);
+                ui.label(RichText::new(crate::APP_NAME).size(20.0).strong());
+                ui.label(RichText::new(format!("Version {}", env!("CARGO_PKG_VERSION"))).color(p.muted));
+                ui.add_space(8.0);
+                ui.label("Your files, tidy and findable. Free and open source, made in Rust.");
+                ui.add_space(14.0);
+                let wide = vec2(240.0, 34.0);
+                let star = Button::new(RichText::new("Star on GitHub").color(Color32::WHITE).strong()).fill(p.accent).min_size(wide);
+                if ui.add(star).on_hover_text(REPO_URL).clicked() {
+                    open_path(Path::new(REPO_URL));
+                }
+                ui.add_space(4.0);
+                if ui.add(Button::new("Buy me a coffee").min_size(wide)).on_hover_text(COFFEE_URL).clicked() {
+                    open_path(Path::new(COFFEE_URL));
+                }
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    // Centre the row of small links.
+                    ui.add_space(((ui.available_width() - 220.0) / 2.0).max(0.0));
+                    for (label, url) in [("Website", SITE_URL.to_string()), ("Report a problem", format!("{REPO_URL}/issues/new/choose"))] {
+                        if ui.add(egui::Link::new(RichText::new(label).color(p.accent))).clicked() {
+                            open_path(Path::new(&url));
+                        }
+                        ui.add_space(12.0);
+                    }
+                });
+                ui.add_space(8.0);
+                ui.label(RichText::new("MIT license · made by Saikat Roy").size(11.5).color(p.muted));
+                ui.add_space(8.0);
+                if ui.button("Close").clicked() {
+                    close = true;
+                }
+            });
+        });
+        if close {
+            self.about = false;
+        }
+    }
+
     fn uninstall_dialog(&mut self, ctx: &egui::Context, p: &Pal) {
         let Some(app) = self.uninstall.clone() else { return };
         let mut close = ctx.input(|i| i.key_pressed(Key::Escape));
@@ -2087,11 +2402,17 @@ impl App {
         if (ok || enter) && problem.is_none() && changes > 0 {
             match fsops::rename_many(&r.paths, &new) {
                 Ok(done) => {
+                    let pairs: Vec<(PathBuf, PathBuf)> =
+                        r.paths.iter().cloned().zip(done.iter().cloned()).filter(|(a, b)| a != b).collect();
+                    // Undo renames by text, so names that aren't valid text make it not undoable.
+                    if pairs.iter().all(|(a, _)| a.file_name().is_some_and(|n| n.to_str().is_some())) {
+                        self.undo.push(Undo::Renamed(pairs));
+                    }
                     self.rename_many = None;
                     self.mark_changed();
                     self.reload();
                     self.selected = done.into_iter().collect();
-                    self.say(format!("Renamed {}", count(changes, "item")), false, ctx);
+                    self.say(format!("Renamed {}", count(changes, "item")), true, ctx);
                 }
                 Err(e) => self.dialog_error = Some(e),
             }
@@ -2131,9 +2452,14 @@ impl App {
                 (ok, cancel) = buttons(ui, p, "Rename");
             });
             if ok || enter {
+                let from = path.clone();
                 match fsops::rename(path, name) {
                     Ok(to) => {
                         self.rename = None;
+                        // Undo renames by text, so a name that isn't valid text isn't undoable.
+                        if to != from && from.file_name().is_some_and(|n| n.to_str().is_some()) {
+                            self.undo.push(Undo::Renamed(vec![(from, to.clone())]));
+                        }
                         self.mark_changed();
                         self.reload();
                         self.selected = HashSet::from([to.clone()]);
@@ -2175,6 +2501,7 @@ impl App {
                 match here.map(|d| fsops::new_folder(&d, name)) {
                     Some(Ok(to)) => {
                         self.new_folder = None;
+                        self.undo.push(Undo::Created(to.clone()));
                         self.reload();
                         self.selected = HashSet::from([to.clone()]);
                         self.reveal = Some(to);
@@ -2299,6 +2626,35 @@ impl App {
     }
 
     /// Moves the single selection to the next or previous item (Quick Look's arrows).
+    fn select_at(&mut self, at: usize) {
+        if self.view == View::Clean {
+            return;
+        }
+        if let Some(e) = self.shown.get(at) {
+            let path = e.path.clone();
+            self.selected = HashSet::from([path.clone()]);
+            self.anchor = Some(at);
+            self.cursor = Some(at);
+            self.reveal = Some(path);
+        }
+    }
+
+    /// Shift+arrow: moves the far end of the selection, keeping the anchor where it is.
+    fn extend_selection(&mut self, step: i64) {
+        if self.view == View::Clean || self.shown.is_empty() {
+            return;
+        }
+        let last = self.shown.len() - 1;
+        let anchor = self.anchor.unwrap_or(0).min(last);
+        let from = self.cursor.unwrap_or(anchor).min(last);
+        let to = (from as i64 + step).clamp(0, last as i64) as usize;
+        let (a, b) = if anchor <= to { (anchor, to) } else { (to, anchor) };
+        self.selected = self.shown[a..=b].iter().map(|e| e.path.clone()).collect();
+        self.anchor = Some(anchor);
+        self.cursor = Some(to);
+        self.reveal = Some(self.shown[to].path.clone());
+    }
+
     fn step_selection(&mut self, step: i64) {
         if self.view == View::Clean {
             if let Some(c) = &mut self.clean {
@@ -2315,6 +2671,7 @@ impl App {
         let path = self.shown[next].path.clone();
         self.selected = HashSet::from([path.clone()]);
         self.anchor = Some(next);
+        self.cursor = Some(next);
         self.reveal = Some(path);
     }
 
@@ -2380,7 +2737,9 @@ impl eframe::App for App {
     /// hover or a tooltip in the picture.
     fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
         if self.shot.is_some() {
-            raw.events.retain(|e| !matches!(e, egui::Event::PointerMoved(_) | egui::Event::PointerButton { .. } | egui::Event::MouseWheel { .. }));
+            raw.events.retain(|e| {
+                !matches!(e, egui::Event::PointerMoved(_) | egui::Event::PointerButton { .. } | egui::Event::MouseWheel { .. })
+            });
         }
     }
 
@@ -2459,6 +2818,7 @@ impl eframe::App for App {
         }
         self.dialogs(&ctx, &p);
         self.uninstall_dialog(&ctx, &p);
+        self.about_dialog(&ctx, &p);
         if !self.quick {
             ctx.animate_bool_with_time(egui::Id::unique("ql-open"), false, 0.0);
         }
@@ -2608,6 +2968,10 @@ fn has_program(name: &str) -> bool {
 }
 
 /// Opens a file with the app the system picked for it (no extra crate).
+const REPO_URL: &str = "https://github.com/saikatnjm/tidyfold";
+const COFFEE_URL: &str = "https://buymeacoffee.com/njmsaikat";
+const SITE_URL: &str = "https://tidyfold.pages.dev";
+
 pub fn open_path(path: &Path) {
     #[cfg(target_os = "windows")]
     let r = {

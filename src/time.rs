@@ -26,6 +26,7 @@ fn civil(days: i64) -> (i64, u32, u32) {
 }
 
 /// `2026-12-24 09:05:00` (the clock the seconds are in, usually UTC).
+#[cfg_attr(windows, allow(dead_code))]
 pub fn format_unix(secs: i64) -> String {
     let (y, m, d) = civil(secs.div_euclid(86_400));
     let s = secs.rem_euclid(86_400);

@@ -12,7 +12,10 @@ use std::path::PathBuf;
 pub enum Source {
     /// A system package (dpkg/apt), by package name.
     Package(String),
-    Flatpak { id: String, user: bool },
+    Flatpak {
+        id: String,
+        user: bool,
+    },
     Snap(String),
     /// A macOS bundle, moved to the Trash to uninstall.
     Bundle,
@@ -135,7 +138,10 @@ mod imp {
 
     fn data_dirs() -> Vec<PathBuf> {
         let home = crate::places::home();
-        let mut v = vec![std::env::var_os("XDG_DATA_HOME").filter(|s| !s.is_empty()).map(PathBuf::from).unwrap_or_else(|| home.join(".local/share"))];
+        let mut v = vec![std::env::var_os("XDG_DATA_HOME")
+            .filter(|s| !s.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| home.join(".local/share"))];
         v.push(home.join(".local/share/flatpak/exports/share"));
         v.push(PathBuf::from("/var/lib/flatpak/exports/share"));
         v.push(PathBuf::from("/var/lib/snapd/desktop"));
@@ -170,7 +176,8 @@ mod imp {
         let mut apps = Vec::new();
         for dir in &dirs {
             let Ok(rd) = fs::read_dir(dir.join("applications")) else { continue };
-            let mut files: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "desktop")).collect();
+            let mut files: Vec<PathBuf> =
+                rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "desktop")).collect();
             files.sort();
             for path in files {
                 let id = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
@@ -187,7 +194,8 @@ mod imp {
                 let Some(name) = e.get("Name").cloned() else { continue };
                 let (source, size) = if let Some(fid) = e.get("X-Flatpak") {
                     let user = path.starts_with(crate::places::home());
-                    let root = if user { crate::places::home().join(".local/share/flatpak/app") } else { PathBuf::from("/var/lib/flatpak/app") };
+                    let root =
+                        if user { crate::places::home().join(".local/share/flatpak/app") } else { PathBuf::from("/var/lib/flatpak/app") };
                     (Source::Flatpak { id: fid.clone(), user }, Some(crate::fsops::tree_size(&root.join(fid)).0))
                 } else if let Some(snap) = e.get("X-SnapInstanceName") {
                     (Source::Snap(snap.clone()), snap_size(snap))
@@ -197,7 +205,8 @@ mod imp {
                     (Source::Other, None)
                 };
                 let icon = e.get("Icon").and_then(|i| find_icon(i, &dirs));
-                let mimes = e.get("MimeType").map(|m| m.split(';').filter(|x| !x.is_empty()).map(str::to_string).collect()).unwrap_or_default();
+                let mimes =
+                    e.get("MimeType").map(|m| m.split(';').filter(|x| !x.is_empty()).map(str::to_string).collect()).unwrap_or_default();
                 apps.push(AppInfo { name, path, icon, size, source, mimes });
             }
         }
@@ -331,7 +340,9 @@ mod imp {
             r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall",
         ] {
             use std::os::windows::process::CommandExt;
-            let Ok(out) = std::process::Command::new("reg").args(["query", key, "/s"]).creation_flags(0x0800_0000).output() else { continue };
+            let Ok(out) = std::process::Command::new("reg").args(["query", key, "/s"]).creation_flags(0x0800_0000).output() else {
+                continue;
+            };
             for app in super::parse_reg(&String::from_utf8_lossy(&out.stdout)) {
                 if seen.insert(app.name.clone()) {
                     apps.push(app);

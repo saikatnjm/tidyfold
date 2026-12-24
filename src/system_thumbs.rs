@@ -14,6 +14,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
+// The helpers are Linux and macOS tools; Windows thumbnails are still to come.
+#[cfg_attr(windows, allow(dead_code))]
 const LIMIT: Duration = Duration::from_secs(6);
 
 /// A picture of `path` about `size` pixels on its longer side, if the system can make one.
@@ -92,8 +94,10 @@ fn mime(ext: &str) -> Option<&'static str> {
 }
 
 /// Runs a helper, killing it if it takes longer than LIMIT.
+#[cfg_attr(windows, allow(dead_code))]
 fn run_limited(mut cmd: Command) -> bool {
-    let Ok(mut child) = cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn()
+    let Ok(mut child) =
+        cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn()
     else {
         return false;
     };
@@ -112,6 +116,7 @@ fn run_limited(mut cmd: Command) -> bool {
 }
 
 /// A fresh private folder for one helper's output.
+#[cfg_attr(windows, allow(dead_code))]
 fn scratch() -> Option<PathBuf> {
     use std::sync::atomic::{AtomicU64, Ordering};
     static N: AtomicU64 = AtomicU64::new(0);
@@ -119,6 +124,7 @@ fn scratch() -> Option<PathBuf> {
     // someone else), try another rather than use it.
     for _ in 0..20 {
         let dir = std::env::temp_dir().join(format!("tidyfold-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+        #[cfg_attr(not(unix), allow(unused_mut))]
         let mut b = std::fs::DirBuilder::new();
         #[cfg(unix)]
         std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);
@@ -129,6 +135,7 @@ fn scratch() -> Option<PathBuf> {
     None
 }
 
+#[cfg_attr(windows, allow(dead_code))]
 fn read_and_clean(dir: &Path, file: &Path) -> Option<image::DynamicImage> {
     let img = image::ImageReader::open(file).ok().and_then(|r| r.with_guessed_format().ok()).and_then(|r| r.decode().ok());
     let _ = std::fs::remove_dir_all(dir);
@@ -150,7 +157,10 @@ mod linux {
         static ALL: OnceLock<Vec<Entry>> = OnceLock::new();
         ALL.get_or_init(|| {
             let mut dirs: Vec<PathBuf> = Vec::new();
-            if let Some(home) = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share"))) {
+            if let Some(home) = std::env::var_os("XDG_DATA_HOME")
+                .map(PathBuf::from)
+                .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
+            {
                 dirs.push(home);
             }
             let sys = std::env::var("XDG_DATA_DIRS").ok().filter(|v| !v.is_empty()).unwrap_or_else(|| "/usr/local/share:/usr/share".into());
@@ -214,7 +224,12 @@ mod linux {
             cmd.arg("-i").arg(path).arg("-o").arg(&out).arg("-s").arg(size.to_string());
         } else if mime.starts_with("video/") && installed("ffmpeg") {
             cmd = Command::new("ffmpeg");
-            cmd.args(["-v", "quiet", "-ss", "3", "-i"]).arg(path).args(["-frames:v", "1", "-vf"]).arg(format!("scale={size}:-2")).arg("-y").arg(&out);
+            cmd.args(["-v", "quiet", "-ss", "3", "-i"])
+                .arg(path)
+                .args(["-frames:v", "1", "-vf"])
+                .arg(format!("scale={size}:-2"))
+                .arg("-y")
+                .arg(&out);
         } else {
             let _ = std::fs::remove_dir_all(&dir);
             return None;

@@ -17,11 +17,24 @@ pub enum Content {
     /// Nothing to show beyond the details (videos, apps, unknown files).
     None,
     Loading,
-    Text { text: String, cut: bool, lines: usize },
+    Text {
+        text: String,
+        cut: bool,
+        lines: usize,
+    },
     /// A picture. Width and height are the file's own pixels, or 0 for a page or frame the
     /// system drew (a PDF's first page, a video still).
-    Image { texture: TextureHandle, width: u32, height: u32 },
-    Folder { folders: usize, files: usize, hidden: usize, first: Vec<(String, bool)> },
+    Image {
+        texture: TextureHandle,
+        width: u32,
+        height: u32,
+    },
+    Folder {
+        folders: usize,
+        files: usize,
+        hidden: usize,
+        first: Vec<(String, bool)>,
+    },
     Error(String),
 }
 
@@ -31,7 +44,12 @@ enum Loaded {
     Size(u64, u64),
     Text(String, bool),
     Image(ColorImage, u32, u32),
-    Folder { folders: usize, files: usize, hidden: usize, first: Vec<(String, bool)> },
+    Folder {
+        folders: usize,
+        files: usize,
+        hidden: usize,
+        first: Vec<(String, bool)>,
+    },
     Error(String),
 }
 
@@ -173,13 +191,10 @@ fn load(path: &Path) -> Loaded {
     // SVGs are text, but a picture of them is what people want to see.
     let modified = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs() as i64);
     let system = || {
-        crate::system_thumbs::worth_trying(path)
-            .then(|| crate::system_thumbs::picture(path, modified, 512))
-            .flatten()
-            .map(|img| {
-                let rgba = img.to_rgba8();
-                Loaded::Image(ColorImage::from_rgba_unmultiplied([rgba.width() as usize, rgba.height() as usize], rgba.as_raw()), 0, 0)
-            })
+        crate::system_thumbs::worth_trying(path).then(|| crate::system_thumbs::picture(path, modified, 512)).flatten().map(|img| {
+            let rgba = img.to_rgba8();
+            Loaded::Image(ColorImage::from_rgba_unmultiplied([rgba.width() as usize, rgba.height() as usize], rgba.as_raw()), 0, 0)
+        })
     };
     if kinds::ext(path).starts_with("svg") {
         if let Some(l) = system() {
