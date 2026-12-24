@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tidyfold – Free file manager with a cleaner: free up space, find duplicates (Windows, Mac, Linux)</title>
+<meta name="description" content="Tidyfold is a free, open-source file manager for Windows, macOS and Linux with a built-in Clean screen: free up space, find duplicate files and large files, preview everything, and never lose a file thanks to Trash with Undo.">
+<meta name="keywords" content="file manager, free up space, duplicate file finder, large file finder, disk space, what is taking up space, file explorer alternative, ccleaner alternative, open source file manager, linux file manager, files by google for pc">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="theme-color" content="#f5f6f2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1a1c18" media="(prefers-color-scheme: dark)">
+<link rel="canonical" href="https://tidyfold.pages.dev/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Tidyfold">
+<meta property="og:url" content="https://tidyfold.pages.dev/">
+<meta property="og:title" content="Tidyfold – Your files, tidy and findable">
+<meta property="og:description" content="A free file manager for Windows, Mac and Linux that frees up space safely: duplicates, large files, old downloads. Small, fast, open source.">
+<meta property="og:image" content="https://tidyfold.pages.dev/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Tidyfold – Your files, tidy and findable">
+<meta name="twitter:description" content="Free up space, find duplicates, preview everything. A free, open-source file manager for Windows, Mac and Linux.">
+<meta name="twitter:image" content="https://tidyfold.pages.dev/og-image.png">
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<link rel="stylesheet" href="site.css">
+<link rel="stylesheet" href="demo.css">
+<script src="signature.js" defer></script>
+<script src="demo.js" defer></script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "Tidyfold",
+  "description": "A free, open-source file manager for Windows, macOS and Linux with a Clean screen: free up space, find duplicate and large files, preview files, and delete safely to the Trash with Undo.",
+  "applicationCategory": "UtilitiesApplication",
+  "operatingSystem": "Windows, macOS, Linux",
+  "softwareVersion": "0.1",
+  "license": "https://opensource.org/licenses/MIT",
+  "url": "https://tidyfold.pages.dev/",
+  "codeRepository": "https://github.com/saikatnjm/tidyfold",
+  "screenshot": "https://tidyfold.pages.dev/screenshot-clean.png",
+  "isAccessibleForFree": true,
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+  "author": { "@type": "Person", "name": "Saikat Roy", "url": "https://saikatroy.netlify.app/" }
+}
+</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Is Tidyfold free?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Free and open source under the MIT license. No account, no ads, no tracking."}}, {"@type": "Question", "name": "Can it delete something I need?", "acceptedAnswer": {"@type": "Answer", "text": "No. Tidyfold never deletes for good: everything goes to your system's Trash (or Recycle Bin), with Undo right on screen. On drives without a Recycle Bin, it refuses rather than deleting permanently."}}, {"@type": "Question", "name": "Does it upload my files?", "acceptedAnswer": {"@type": "Answer", "text": "No. Tidyfold never connects to the internet. The future AI features are optional, can run fully on your computer, and by default would only see file names and sizes."}}, {"@type": "Question", "name": "Is it a CCleaner alternative?", "acceptedAnswer": {"@type": "Answer", "text": "For your own files, yes: duplicates, large files, old downloads and screenshots, safely and for free. Cleaning system junk and caches is planned for v0.4."}}, {"@type": "Question", "name": "Is it like Files by Google for PC?", "acceptedAnswer": {"@type": "Answer", "text": "It's inspired by the same ideas (browse by category, one-click clean-up) and built for the desktop. Tidyfold is an independent project, not affiliated with Google."}}, {"@type": "Question", "name": "How do I install it?", "acceptedAnswer": {"@type": "Answer", "text": "Ready-made downloads arrive with the first release. Until then, build it from source in one command with Rust installed: git clone https://github.com/saikatnjm/tidyfold, then cd tidyfold && cargo build --release."}}]}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="nav">
+  <div class="wrap">
+    <a class="brand" href="./" aria-label="Tidyfold home"><img src="icon.svg" alt="" width="26" height="26">Tidyfold</a>
+    <nav aria-label="Main">
+      <a class="l" href="#demo">Demo</a>
+      <a class="l" href="#clean">Features</a>
+      <a class="l" href="#next">AI &amp; MCP</a>
+      <a class="l" href="compare">Compare</a>
+      <a class="l" href="#faq">FAQ</a>
+    </nav>
+    <a class="btn" href="https://github.com/saikatnjm/tidyfold"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>GitHub</a>
+  </div>
+</header>
+
+<main id="main">
+<section class="hero" aria-labelledby="title">
+  <div class="wrap">
+    <a class="pill" href="#next"><b>v0.1</b>Free and open source. AI and MCP coming next.</a>
+    <h1 id="title">Your files,<br> <em>tidy and findable.</em></h1>
+    <p class="lead">A small, native file manager with a cleaner built in. See what's taking up space, preview anything, and never lose a file.</p>
+    <div class="actions">
+      <a class="btn" href="https://github.com/saikatnjm/tidyfold"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>Get it on GitHub</a>
+      <a class="btn ghost" href="#demo">Try the demo</a>
+    </div>
+    <ul class="facts" aria-label="At a glance"><li>Free</li><li>Open source (MIT)</li><li>About 8 MB</li><li>Windows, macOS, Linux</li></ul>
+    <div class="stage">
+      <figure class="frame"><img src="screenshot-thumbnails.png" width="1180" height="760" fetchpriority="high" alt="Tidyfold showing a folder of holiday photos as thumbnails, with a preview and details panel on the right"></figure>
+    </div>
+    <ul class="kinds" aria-label="Browse by category">
+      <li><i style="--c:#3f93c9"></i>Images</li><li><i style="--c:#d05a6e"></i>Videos</li><li><i style="--c:#8a6cd1"></i>Audio</li><li><i style="--c:#4a78b8"></i>Documents</li><li><i style="--c:#c98a2e"></i>Downloads</li><li><i style="--c:#a77a4c"></i>Apps &amp; archives</li>
+    </ul>
+  </div>
+</section>
+
+<section id="demo" class="demo" aria-labelledby="demo-h">
+  <div class="wrap center">
+    <span class="kicker">Live demo</span>
+    <h2 id="demo-h">Try the Clean screen. Right here.</h2>
+    <p class="sub">This is the real layout with pretend files. Tick a few, press Move to Trash, then Undo.</p>
+    <div class="well rv"><div class="tf-demo" id="tf-demo" aria-label="Interactive demo of the Clean screen"></div></div>
+    <noscript><p class="small note">The demo needs JavaScript.</p></noscript>
+    <p class="small note">Nothing here touches your files. It all runs in this page.</p>
+  </div>
+</section>
+
+<section id="clean" aria-labelledby="clean-h">
+  <div class="wrap row">
+    <div class="copy rv">
+      <span class="kicker">Clean</span>
+      <h2 id="clean-h">Free up space, without the fear.</h2>
+      <p class="sub">"What is taking up space on my PC?" Tidyfold answers in one screen, with four lists you review before anything moves.</p>
+      <ul class="ticks">
+        <li><strong>Duplicate files</strong>, checked byte for byte. The oldest copy is always kept.</li>
+        <li><strong>Large files</strong> over 100 MB, biggest first.</li>
+        <li><strong>Old downloads</strong> you haven't touched in 90 days.</li>
+        <li><strong>Old screenshots</strong> older than 30 days.</li>
+        <li>Only extra copies of exact duplicates are ticked for you. The rest is your call.</li>
+      </ul>
+    </div>
+    <figure class="frame lift rv"><img src="screenshot-clean.png" width="1180" height="760" loading="lazy" alt="Tidyfold's Clean screen listing duplicate files with checkboxes, and a Move to Trash button showing the space it frees"></figure>
+  </div>
+</section>
+
+<section id="preview" aria-labelledby="preview-h">
+  <div class="wrap row flip">
+    <div class="copy rv">
+      <span class="kicker">Preview everywhere</span>
+      <h2 id="preview-h">See before you open.</h2>
+      <p class="sub">Most file managers show a name and a size. Tidyfold shows you the file. Click anything, even on the Clean screen, so you see what you're about to trash.</p>
+      <ul class="ticks">
+        <li>Picture thumbnails in the grid, and a big preview on the side.</li>
+        <li>The start of any text file: notes, READMEs, logs, configs, code.</li>
+        <li>What's inside a folder, and how much space it really takes.</li>
+        <li>Every detail: exact size, dimensions, dates, permissions, where a link points.</li>
+        <li><strong>Quick Look:</strong> press <kbd>Space</kbd> for a large preview, <kbd>↑</kbd> <kbd>↓</kbd> to flip through.</li>
+      </ul>
+    </div>
+    <div class="duo rv">
+      <figure class="frame"><img src="screenshot-preview-text.png" width="1180" height="760" loading="lazy" alt="Tidyfold previewing a Markdown note, with its size, dates and permissions"></figure>
+      <figure class="frame"><img src="screenshot-quicklook.png" width="1180" height="760" loading="lazy" alt="Tidyfold's Quick Look showing a large preview of a picture"></figure>
+    </div>
+  </div>
+</section>
+
+<section id="search" aria-labelledby="search-h">
+  <div class="wrap row">
+    <div class="copy rv">
+      <span class="kicker">Instant search</span>
+      <h2 id="search-h">Every file, as fast as you type.</h2>
+      <p class="sub">Search every file you own from one box. Words in any order, best matches first.</p>
+    </div>
+    <div class="mock rv" role="img" aria-label="Example: typing 'receipts 2025 tax' finds 'Tax receipts 2025.pdf' first">
+      <div class="q"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>receipts 2025 tax</span></div>
+      <ul class="res">
+        <li><span class="rank">1</span><i style="--c:#4a78b8"></i><b><mark>Tax</mark> <mark>receipts</mark> <mark>2025</mark>.pdf</b><small>Documents</small></li>
+        <li><span class="rank">2</span><i style="--c:#4a78b8"></i><span><mark>2025</mark> <mark>tax</mark> return.pdf</span><small>Documents/Home</small></li>
+        <li><span class="rank">3</span><i style="--c:#3f93c9"></i><span><mark>receipts</mark>-march.png</span><small>Pictures</small></li>
+        <li><span class="rank">4</span><i style="--c:#c98a2e"></i><span>bank-statement-<mark>2025</mark>.csv</span><small>Downloads</small></li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section id="trash" aria-labelledby="trash-h">
+  <div class="wrap row flip">
+    <div class="copy rv">
+      <span class="kicker">Trash with Undo</span>
+      <h2 id="trash-h">Nothing is deleted for good.</h2>
+      <p class="sub">Everything goes to your system's own Trash or Recycle Bin, with Undo right on screen. Restore files from anywhere. On drives without a Recycle Bin, Tidyfold refuses rather than deleting permanently.</p>
+    </div>
+    <div class="mock undo rv" role="img" aria-label="Example: three files moved to the Trash, with an Undo button">
+      <div class="gone">
+        <div><i style="--c:#8a6cd1"></i>photos-backup copy.zip<small>84 MB</small></div>
+        <div><i style="--c:#3f93c9"></i>IMG_2041 (1).jpg<small>3.2 MB</small></div>
+        <div><i style="--c:#d05a6e"></i>screen-recording-old.mp4<small>1.2 GB</small></div>
+      </div>
+      <div class="toast">Moved 3 files to the Trash<u>Undo</u></div>
+      <div class="bin"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/><path d="M10 11v5M14 11v5"/></svg>Still in your system's Trash, ready to restore.</div>
+    </div>
+  </div>
+</section>
+
+<section id="light" class="light" aria-labelledby="light-h">
+  <div class="wrap center">
+    <span class="kicker">Light on purpose</span>
+    <h2 id="light-h">Native Rust. No Electron.</h2>
+    <p class="sub">A file manager should open before you finish reaching for it, and get out of the way when you're done.</p>
+    <ul class="nums rv">
+      <li><b>8<small>MB</small></b><span>About an 8 MB download</span></li>
+      <li><b>&lt;1<small>s</small></b><span>Opens in under a second</span></li>
+      <li><b>0<small>%</small></b><span>CPU when idle</span></li>
+      <li><b>3</b><span>Windows, macOS and Linux, one app</span></li>
+    </ul>
+  </div>
+</section>
+
+<section id="features" aria-labelledby="features-h">
+  <div class="wrap">
+    <div class="center">
+      <span class="kicker">Everyday</span>
+      <h2 id="features-h">Everything a file manager should do.</h2>
+      <p class="sub">Simple enough for anyone, with depth for people who live in their files.</p>
+    </div>
+    <div class="pair rv">
+      <figure><div class="frame lift"><img src="screenshot-list.png" width="1180" height="760" loading="lazy" alt="Tidyfold's list view of a Documents folder, with a sidebar of places and categories"></div><figcaption>List view, sorted the way people read.</figcaption></figure>
+      <figure><div class="frame lift"><img src="screenshot-folder.png" width="1180" height="760" loading="lazy" alt="Tidyfold's grid view of a Downloads folder, with a search box and a sidebar"></div><figcaption>Grid view of a Downloads folder.</figcaption></figure>
+    </div>
+    <ul class="cards rv">
+      <li class="card"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/></svg></div><h3>Browse by category</h3><p>Images, Videos, Audio, Documents, Downloads, and Apps &amp; archives, gathered from your whole home folder.</p></li>
+      <li class="card"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r=".6"/><circle cx="4" cy="12" r=".6"/><circle cx="4" cy="18" r=".6"/></svg></div><h3>Grid and list</h3><p>Sort by name, date, size or type, in the order people read: file2 before file10.</p></li>
+      <li class="card"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="12" rx="2.5"/><path d="M7 10h.01M11 10h.01M15 10h.01M8 14h8"/></svg></div><h3>Keyboard first</h3><p>Ctrl+C, X, V, Z, F2, Delete, Space, Ctrl+L to type a path. Everything you already know.</p></li>
+    </ul>
+  </div>
+</section>
+
+<section id="next" aria-labelledby="next-h">
+  <div class="wrap">
+    <div class="center">
+      <span class="kicker">Coming next</span>
+      <h2 id="next-h">Bring your own AI.</h2>
+      <p class="sub">Optional, off by default, and on your terms.</p>
+    </div>
+    <ul class="cards rv" style="margin-top:56px">
+      <li class="card"><span class="tag">v0.2</span><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 7 4 12l5 5M15 7l5 5-5 5"/></svg></div><h3>MCP server</h3><p>Let Claude, ChatGPT or a local model search, organise and clean your files, with your permission. Read-only by default; every change can be undone.</p></li>
+      <li class="card"><span class="tag">v0.3</span><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/></svg></div><h3>Ask in plain words</h3><p>"Find my tax PDFs from last year." "Videos over 1 GB I haven't opened since 2024." Results open in the normal file view.</p></li>
+      <li class="card"><span class="tag">Coming</span><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 10v6M9 13l3 3 3-3"/></svg></div><h3>Tidy my Downloads</h3><p>Get a plan of folders and renames, see it first, then apply it in one click, and undo it in one click.</p></li>
+    </ul>
+  </div>
+</section>
+
+<section id="compare" aria-labelledby="compare-h">
+  <div class="wrap narrow center">
+    <span class="kicker">How it compares</span>
+    <h2 id="compare-h">One app for browsing and tidying.</h2>
+    <p class="sub">Tidyfold brings the ideas phone file apps made popular to the desktop, and adds the details power users expect.</p>
+    <div class="vs rv">
+      <table>
+        <thead><tr><th scope="col">Feature</th><th scope="col" class="us">Tidyfold</th><th scope="col">Typical file manager</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Clean screen: duplicates, large files, old downloads</th><td class="us">Built in</td><td>Separate tool</td></tr>
+          <tr><th scope="row">Browse by category across your home folder</th><td class="us">Built in</td><td>No</td></tr>
+          <tr><th scope="row">Preview text, pictures and folders, plus Quick Look</th><td class="us">Built in</td><td>Varies</td></tr>
+          <tr><th scope="row">Delete always goes to the Trash, with Undo</th><td class="us">Always</td><td>Varies</td></tr>
+          <tr><th scope="row">Same app on Windows, macOS and Linux</th><td class="us">Yes</td><td>No</td></tr>
+          <tr><th scope="row">AI and MCP, with your own model</th><td class="us">Coming in v0.2</td><td>No</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <a class="more-link" href="compare">Full comparison with Explorer, Finder, GNOME Files, Dolphin, CCleaner and duplicate finders</a>
+  </div>
+</section>
+
+<section id="faq" aria-labelledby="faq-h">
+  <div class="wrap faq">
+    <div class="head rv">
+      <span class="kicker">FAQ</span>
+      <h2 id="faq-h">Questions</h2>
+      <p class="sub">Something else? Ask on <a href="https://github.com/saikatnjm/tidyfold">GitHub</a>.</p>
+    </div>
+    <div class="qa rv">
+      <details><summary>Is Tidyfold free?</summary><p>Yes. Free and open source under the MIT license. No account, no ads, no tracking.</p></details>
+      <details><summary>Can it delete something I need?</summary><p>No. Tidyfold never deletes for good: everything goes to your system's Trash (or Recycle Bin), with Undo right on screen. On drives without a Recycle Bin, it refuses rather than deleting permanently.</p></details>
+      <details><summary>Does it upload my files?</summary><p>No. Tidyfold never connects to the internet. The future AI features are optional, can run fully on your computer, and by default would only see file names and sizes.</p></details>
+      <details><summary>Is it a CCleaner alternative?</summary><p>For your own files, yes: duplicates, large files, old downloads and screenshots, safely and for free. Cleaning system junk and caches is planned for v0.4.</p></details>
+      <details><summary>Is it like Files by Google for PC?</summary><p>It's inspired by the same ideas (browse by category, one-click clean-up) and built for the desktop. Tidyfold is an independent project, not affiliated with Google.</p></details>
+      <details><summary>How do I install it?</summary><p>Ready-made downloads arrive with the first release. Until then, build it from source in one command with Rust installed:</p><pre><code>git clone https://github.com/saikatnjm/tidyfold
+cd tidyfold &amp;&amp; cargo build --release</code></pre></details>
+    </div>
+  </div>
+</section>
+
+<div class="wrap">
+  <div class="cta rv">
+    <img src="icon.svg" alt="" width="64" height="64">
+    <h2>Give your files some room.</h2>
+    <p class="sub">Free and open source (MIT). About 8 MB. No account, no cloud, nothing uploaded.</p>
+    <div class="actions">
+      <a class="btn" href="https://github.com/saikatnjm/tidyfold">Get Tidyfold on GitHub</a>
+      <a class="btn ghost" href="compare">Compare</a>
+    </div>
+    <p class="small">Version 0.1. Installers arrive with the first release; for now it builds from source.</p>
+  </div>
+</div>
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <div class="cols">
+      <div><a class="brand" href="./"><img src="icon.svg" alt="" width="26" height="26">Tidyfold</a><p>Your files, tidy and findable. A free, open-source file manager with a cleaner built in.</p></div>
+      <nav aria-label="Product"><h3>Product</h3><ul><li><a href="#demo">Live demo</a></li><li><a href="#clean">Clean</a></li><li><a href="#preview">Preview</a></li><li><a href="#search">Search</a></li><li><a href="#faq">FAQ</a></li></ul></nav>
+      <nav aria-label="Comparisons"><h3>Compare</h3><ul><li><a href="compare">All comparisons</a></li><li><a href="vs-files-by-google">Files by Google for PC</a></li><li><a href="vs-ccleaner">CCleaner alternative</a></li><li><a href="vs-windows-explorer">Explorer alternative</a></li></ul></nav>
+      <div><h3>Made by</h3><ul><li><a href="https://saikatroy.netlify.app/">Saikat Roy</a></li><li><a href="https://github.com/saikatnjm/tidyfold">Source on GitHub</a></li><li><a href="https://buymeacoffee.com/njmsaikat">Buy me a coffee</a></li></ul></div>
+    </div>
+    <div class="fine"><span>Tidyfold · MIT license · Version 0.1</span><span>Not affiliated with Google. Files by Google is a trademark of Google LLC.</span></div>
+  </div>
+</footer>
+<script>
+(function(){if(!("IntersectionObserver" in window)||matchMedia("(prefers-reduced-motion: reduce)").matches)return;document.documentElement.classList.add("rv-on");var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){e.target.classList.add("in");io.unobserve(e.target)}})},{rootMargin:"0px 0px -8% 0px"});document.querySelectorAll(".rv").forEach(function(el){io.observe(el)})})();
+</script>
+</body>
+</html>

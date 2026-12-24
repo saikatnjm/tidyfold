@@ -1,0 +1,102 @@
+# Tidyfold
+
+**Your files, tidy and findable.** A small, native file manager for Linux, Windows and macOS
+with a built-in **Clean** screen: free up space, find duplicate files and large files, and clear
+out old downloads and screenshots, safely.
+
+An open-source file explorer alternative and a gentle, free CCleaner-style cleaner in one app.
+Built in Rust and drawn natively with [egui](https://github.com/emilk/egui): no Electron, no
+WebView, no account, nothing uploaded.
+
+> Tidyfold is an independent open-source project. It's inspired by the *ideas* of phone file apps
+> such as Files by Google, and is not affiliated with or endorsed by Google.
+
+## What it does today (v0.1)
+
+- **Browse your folders** in a grid or a list. Sort by name, date, size or type, show hidden
+  files, click the path to jump up, or press Ctrl+L to type one.
+- **Browse by category:** Recent (the last two weeks), Images, Screenshots, Videos, Audio,
+  Documents, Downloads, and Installers & archives, gathered from your whole home folder, each
+  with its total size.
+- **Apps:** every installed app, biggest first, with its real size (system packages, Flatpak,
+  Snap; .app bundles on macOS; installed programs on Windows). Open one, or see how to remove it.
+- **Drag and drop** files onto a folder or a sidebar place to move them (hold Ctrl to copy).
+  Copies run in the background with a progress bar and a Stop button.
+- **Right-click extras:** Open with (the apps that handle that file), Copy path, Open
+  terminal here, and Rename for many files at once (replace text, or number them, with a
+  preview; nothing is ever overwritten).
+- **See where space goes:** folder sizes in every folder, how full each drive is in the
+  sidebar, and a storage bar on the Clean screen showing what cleaning would free.
+- **Favorites:** right-click any folder, "Add to sidebar". Grid or list, sort order, hidden
+  files and the details panel are remembered between runs, in a plain text settings file.
+- **Type to jump:** start typing a name in any list to select the first match.
+- **Instant search:** filter the folder you're in, or search every file at once ("Everywhere"),
+  as fast as you type. Type several words in any order (`tax 2025 pdf`); best matches come first.
+  Filters: `ext:pdf`, `kind:video`, `size:>100mb`, `modified:<7d`.
+- **See before you open.** A preview and details panel shows pictures, the start of any text
+  or code file (READMEs, logs, configs, whatever the extension), and what's inside a folder.
+  It also shows size in bytes, picture dimensions, modified, created and last-opened dates,
+  permissions (`rwxr-xr-x`), where a link points, and the full path, ready to copy.
+- **Picture thumbnails** in the grid and list, made in the background (on Linux it reuses the
+  thumbnails your system already made, so they appear instantly).
+- **Preview everywhere:** in folders, categories, search results and the Clean screen, click a
+  file to see it in the side panel, and press ↑ ↓ to move through the list.
+- **Quick Look:** press Space for a big preview, ← → to flip through files, and Esc to close.
+- **Copy, cut, paste, rename, new folder, properties**, with the keyboard shortcuts you know.
+- **Delete goes to the Trash, always, with Undo.** Tidyfold uses your system's own Trash (the
+  freedesktop Trash on Linux, the Trash on macOS, the Recycle Bin on Windows), so you can also
+  restore files from your usual file manager.
+- **Clean:** what's taking up space, in four lists you review with checkboxes:
+  - **Duplicate files**, checked byte for byte. One copy is always kept: Tidyfold guesses the
+    original (a plain name over "copy" or "(1)", Pictures over Downloads, then the oldest), and
+    "Keep this" picks another.
+  - **Large files** over 100 MB.
+  - **Old downloads** untouched for 90 days.
+  - **Old screenshots** older than 30 days.
+
+  Only the extra copies of exact duplicates are ticked for you. Everything else is your choice,
+  and it all goes to the Trash with Undo.
+
+## Coming next
+
+A built-in **MCP server** so any AI app (Claude, ChatGPT, a local model) can search, organise
+and clean your files with your permission, and **optional built-in AI** ("find my tax PDFs from
+last year", "tidy my Downloads") with your own model. See [PLAN.md](PLAN.md) for the roadmap.
+
+## Light on purpose
+
+| | Budget |
+| --- | --- |
+| Download | under ~15 MB |
+| Start | under 1 second |
+| CPU when idle | about 0% (no polling) |
+
+## Keyboard
+
+| Keys | Does |
+| --- | --- |
+| Enter / double-click | Open |
+| Space | Quick Look (← → to move, Esc to close) |
+| Ctrl+I | Show or hide the preview and details panel |
+| Ctrl+C, Ctrl+X, Ctrl+V | Copy, cut, paste |
+| Delete | Move to Trash |
+| Ctrl+Z | Undo the last Trash |
+| F2 | Rename |
+| Ctrl+Shift+N | New folder |
+| Alt+Enter | Properties |
+| Ctrl+F / Ctrl+L | Search / type a path |
+| Ctrl+H | Show hidden files |
+| Alt+← → ↑, Backspace | Back, forward, up |
+| F5 | Refresh |
+
+## Build
+
+```bash
+cargo build --release
+```
+
+On Linux you may need `libxkbcommon-dev libwayland-dev libgl1-mesa-dev`.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

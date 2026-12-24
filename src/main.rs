@@ -1,0 +1,56 @@
+//! Tidyfold: a small, native file manager with a Clean screen, drawn with egui (no WebView).
+//! Browse folders and categories, free up space, and never delete anything for good.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod app;
+mod apps;
+mod clean;
+mod fsops;
+mod icons;
+mod index;
+mod info;
+mod kinds;
+mod places;
+mod preview;
+mod search;
+mod settings;
+mod system_thumbs;
+mod theme;
+mod thumbs;
+mod time;
+mod trash;
+
+use eframe::egui;
+
+pub const APP_NAME: &str = "Tidyfold";
+
+const SIGNATURE: &str = r#"
+  ___      _ _         _
+ / __| __ _(_) |____ _| |_
+ \__ \/ _` | | / / _` |  _|
+ |___/\__,_|_|_\_\__,_|\__|
+
+        .-"""-.
+       /  o o  \      Tidyfold - your files, tidy and findable.
+       \   ^   /      (the sloth found 4 copies of the same meme. it kept all of them. for safety.)
+        '-...-'
+       /|     |\
+  Built by Saikat · https://saikatroy.netlify.app/ · https://buymeacoffee.com/njmsaikat · https://github.com/saikatnjm
+"#;
+
+fn main() -> eframe::Result {
+    if std::env::args().any(|a| a == "--version") {
+        println!("tidyfold {}", env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    }
+    println!("{SIGNATURE}");
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_inner_size([1180.0, 760.0])
+            .with_min_inner_size([720.0, 460.0])
+            .with_title(APP_NAME)
+            .with_app_id("tidyfold"),
+        ..Default::default()
+    };
+    eframe::run_native(APP_NAME, options, Box::new(|cc| Ok(Box::new(app::App::new(cc)))))
+}

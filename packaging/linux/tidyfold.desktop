@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Tidyfold
+GenericName=File Manager
+Comment=Your files, tidy and findable
+Exec=tidyfold %U
+Icon=system-file-manager
+Terminal=false
+Categories=System;FileTools;FileManager;Utility;
+Keywords=files;folders;file manager;explorer;clean;free up space;duplicates;storage;disk;
+MimeType=inode/directory;
+StartupWMClass=tidyfold

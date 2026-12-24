@@ -1,0 +1,3 @@
+# Keep builds gentle on the laptop: 2 compiler jobs, so the machine stays usable while Rust builds.
+[build]
+jobs = 2
