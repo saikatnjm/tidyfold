@@ -9,7 +9,7 @@ borrows no name, branding, icons or look from any of them.
 
 ## Where we are (25 December 2026)
 
-Everything below is on `main` and part of v0.2.0.
+Everything below is on `main` and released as v0.2.0, and the site describes it.
 
 Built since v0.1.0: Settings screen, Safe folder, faster start, Movies (video player, servers, posters,
 subtitles, Find servers), Photos (timeline, viewer, fixes, look-alikes), a foldable and resizable
