@@ -465,3 +465,13 @@ details > .cmdw pre.cmd { color: var(--text); }
 
 .how{max-width:44em;margin:28px auto 0;color:var(--muted);font-size:15px}
 .center + .cards{margin-top:56px}
+
+/* The visit-counting notice (visits.js) */
+.visits { position: fixed; z-index: 60; left: 16px; bottom: 16px; max-width: 340px; padding: 14px 16px; border-radius: 14px; background: var(--card); color: var(--text);
+  border: 1px solid var(--line); box-shadow: 0 14px 40px -12px rgba(0, 0, 0, .35); font: 14px/1.45 var(--sans); }
+.visits p { margin: 0 0 10px; font-size: 14px; color: inherit; }
+.visits div { display: flex; gap: 8px; justify-content: flex-end; }
+.visits button { font: inherit; font-weight: 600; min-height: 36px; padding: 6px 14px; border-radius: 9px; border: 1px solid var(--line); background: transparent; color: inherit; cursor: pointer; }
+.visits button:hover { border-color: var(--accent); }
+.visits button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (max-width: 480px) { .visits { left: 10px; right: 10px; bottom: 10px; max-width: none; } }
