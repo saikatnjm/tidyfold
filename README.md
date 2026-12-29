@@ -43,7 +43,7 @@ It downloads the new version, checks it against the release's SHA256SUMS, instal
 to restart. It looks once a day by asking GitHub for the latest version number; it sends nothing
 about your files, and you can turn it off in About (F1).
 
-## What it does today (v0.1)
+## What it does today
 
 - **Browse your folders** in a grid or a list. Sort by name, date, size or type, show hidden
   files, click the path to jump up, or press Ctrl+L to type one.

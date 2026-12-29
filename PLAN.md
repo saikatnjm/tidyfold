@@ -7,9 +7,9 @@ borrows no name, branding, icons or look from any of them.
 
 > Tidyfold is an independent open-source project, not affiliated with or endorsed by Google.
 
-## Where we are (25 December 2026)
+## Where we are (29 December 2026)
 
-Everything below is on `main` and released as v0.2.0, and the site describes it.
+Everything below is on `main` and released: v0.2.0, then v0.2.1 (the updater's installer is built into the app).
 
 Built since v0.1.0: Settings screen, Safe folder, faster start, Movies (video player, servers, posters,
 subtitles, Find servers), Photos (timeline, viewer, fixes, look-alikes), a foldable and resizable
