@@ -3,7 +3,8 @@
 //! have it), so the app carries no network code. It sends nothing about the person's files, and
 //! About (F1) turns it off.
 //!
-//! Update now runs the same one-line installer as the install page, pinned to that release: it
+//! Update now runs the same installer as the install page, pinned to that release. The script is
+//! built into the app, never fetched, so nobody who gets into the website can run anything here. It
 //! checks the download against the release's SHA256SUMS before replacing anything. A .deb install
 //! is updated with the new .deb through the system's password prompt.
 use std::path::{Path, PathBuf};
@@ -14,6 +15,9 @@ pub const SITE: &str = "https://tidyfold.pages.dev";
 pub const INSTALL_PAGE: &str = "https://tidyfold.pages.dev/install";
 /// Older versions, for whoever wants to go back to one.
 pub const ALL_VERSIONS: &str = "https://github.com/saikatnjm/tidyfold/releases";
+
+const INSTALL_SH: &str = include_str!("../site/install.sh");
+const INSTALL_PS1: &str = include_str!("../site/install.ps1");
 
 /// This is Tidyfold Movies: the same release, other files.
 fn movies() -> bool {
@@ -47,6 +51,11 @@ fn parse(v: &str) -> (u32, u32, u32) {
     (it.next().unwrap_or(0), it.next().unwrap_or(0), it.next().unwrap_or(0))
 }
 
+/// Exactly "1.2.3": a version goes into web addresses and commands, so nothing else may.
+fn plain(v: &str) -> bool {
+    v.split('.').count() == 3 && v.split('.').all(|p| (1..=6).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_digit()))
+}
+
 /// Is `version` a newer release than this app?
 pub fn newer(version: &str) -> bool {
     parse(version) > parse(env!("CARGO_PKG_VERSION"))
@@ -59,8 +68,8 @@ fn version_from_headers(headers: &str) -> Option<String> {
         k.trim().eq_ignore_ascii_case("location").then(|| v.trim().to_string())
     })?;
     let tag = loc.rsplit_once("/tag/")?.1.trim_end_matches('/');
-    let v = tag.trim_start_matches('v');
-    (parse(v) != (0, 0, 0)).then(|| v.to_string())
+    let v = tag.strip_prefix('v').unwrap_or(tag);
+    (plain(v) && parse(v) != (0, 0, 0)).then(|| v.to_string())
 }
 
 fn quiet(c: &mut Command) -> &mut Command {
@@ -100,6 +109,9 @@ fn deb(url: &str, exe: &Path) -> Option<Command> {
 
 /// The installer for this copy, and where it leaves the new program.
 fn installer(version: &str) -> Option<(Command, PathBuf)> {
+    if !plain(version) {
+        return None;
+    }
     let url = format!("{REPO}/releases/download/v{version}");
     let exe = std::env::current_exe().ok()?;
     if let Some(c) = deb(&url, &exe) {
@@ -114,12 +126,15 @@ fn installer(version: &str) -> Option<(Command, PathBuf)> {
             "-ExecutionPolicy",
             "Bypass",
             "-Command",
-            &format!("$env:TIDYFOLD_URL='{url}'; $env:TIDYFOLD_APP='{}'; irm {SITE}/install.ps1 | iex", crate::PROGRAM),
-        ]);
+            "iex $env:TIDYFOLD_SCRIPT", // passed beside the command, so nothing in it needs quoting
+        ])
+        .env("TIDYFOLD_SCRIPT", INSTALL_PS1)
+        .env("TIDYFOLD_URL", &url)
+        .env("TIDYFOLD_APP", crate::PROGRAM);
         return Some((c, dir.join(format!("{}.exe", crate::APP_NAME))));
     }
     let mut c = Command::new("sh");
-    c.args(["-c", &format!("(curl -fsSL {SITE}/install.sh || wget -qO- {SITE}/install.sh) | sh")])
+    c.args(["-c", INSTALL_SH])
         .env("TIDYFOLD_URL", &url)
         .env("TIDYFOLD_APP", crate::PROGRAM);
     let home = PathBuf::from(std::env::var_os("HOME")?);
@@ -212,5 +227,24 @@ mod tests {
         // no release yet: GitHub sends the releases list instead
         assert_eq!(version_from_headers("HTTP/2 302\r\nlocation: https://github.com/saikatnjm/tidyfold/releases\r\n"), None);
         assert_eq!(version_from_headers("HTTP/2 404\r\n"), None);
+    }
+
+    #[test]
+    fn only_plain_versions_reach_a_command() {
+        for bad in ["9.0.0;id", "9.0.0'; calc; '", "9.0.0-rc1", "9.0", "9.0.0.1", "9..0", "9.0.0/../x", "$(id).0.0", "", "9999999.0.0"] {
+            assert!(!plain(bad), "{bad}");
+            assert!(installer(bad).is_none(), "{bad}");
+            assert_eq!(version_from_headers(&format!("location: {REPO}/releases/tag/v{bad}\r\n")), None, "{bad}");
+        }
+        assert!(plain("0.2.10"));
+    }
+
+    #[test]
+    fn the_installer_is_built_in() {
+        let (c, _) = installer("9.0.0").unwrap();
+        let said = c.get_args().map(|a| a.to_string_lossy().into_owned()).collect::<String>();
+        assert!(!said.contains("install.sh ||") && !said.contains("irm "));
+        // both still refuse a file they couldn't check
+        assert!(INSTALL_SH.contains("Checksum mismatch") && INSTALL_PS1.contains("Checksum mismatch"));
     }
 }
