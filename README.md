@@ -1,5 +1,7 @@
 # Tidyfold
 
+[![Listed on Rustyard](https://rustyard.store/badge.svg)](https://rustyard.store/apps/tidyfold/)
+
 **Your files, tidy and findable.** A small, native file manager for Linux, Windows and macOS
 with a built-in **Clean** screen: free up space, find duplicate files and large files, and clear
 out old downloads and screenshots, safely.
