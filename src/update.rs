@@ -239,6 +239,19 @@ mod tests {
         assert!(plain("0.2.10"));
     }
 
+    /// What "Update now" does, for real: only on CI's throwaway machines, as it installs the app.
+    #[test]
+    #[ignore = "downloads and installs a release"]
+    fn updates_for_real() {
+        // the second time it replaces the first one's copy
+        for _ in 0..2 {
+            let exe = install("0.2.0").unwrap();
+            let out = Command::new(&exe).arg("--version").output().unwrap();
+            assert!(out.status.success(), "{}", exe.display());
+            println!("installed {}: {}", exe.display(), String::from_utf8_lossy(&out.stdout));
+        }
+    }
+
     #[test]
     fn the_installer_is_built_in() {
         let (c, _) = installer("9.0.0").unwrap();

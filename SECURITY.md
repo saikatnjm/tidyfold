@@ -12,11 +12,13 @@ So you can judge the risk:
 
 - **Your files, as your user.** Tidyfold reads the folders you open and, for categories, search and
   Clean, walks your home folder (skipping hidden folders, caches and app data). The list lives
-  in memory only; nothing is written to disk.
+  in memory, and an index of names is saved in the app's own folder so the next start is faster.
 - **It never deletes for good.** Delete and Clean move files to your system's Trash, with Undo.
   On drives without a Recycle Bin (network and removable drives on Windows) Tidyfold refuses to
   delete rather than deleting permanently.
-- **No network.** v0.1 never connects to the internet. No accounts, no analytics. The planned
-  MCP server and AI features are off by default, local first, and will say plainly what they
-  send.
+- **Little network.** No accounts, no analytics. Once a day at most it asks GitHub for the latest
+  version number (a switch in Settings turns that off). It connects to a media server, or looks up
+  ratings, posters and subtitles, only when you set those up.
+- **Updates.** *Update now* runs only when you click it. The installer is built into the app; it
+  downloads the release from GitHub and checks it against that release's SHA256SUMS first.
 - **No admin rights.** Everything runs as your user.
