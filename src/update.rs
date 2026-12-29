@@ -126,8 +126,13 @@ fn installer(version: &str) -> Option<(Command, PathBuf)> {
             "-ExecutionPolicy",
             "Bypass",
             "-Command",
-            "iex $env:TIDYFOLD_SCRIPT", // passed beside the command, so nothing in it needs quoting
+            // The script comes beside the command, so nothing in it needs quoting. What went wrong is
+            // said in one plain line, not as PowerShell's own block of error text.
+            "try { iex $env:TIDYFOLD_SCRIPT } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }",
         ])
+        // Started from PowerShell 7, Tidyfold inherits its module folders, and Windows' own
+        // PowerShell then can't find Get-FileHash. Without this it uses its own.
+        .env_remove("PSModulePath")
         .env("TIDYFOLD_SCRIPT", INSTALL_PS1)
         .env("TIDYFOLD_URL", &url)
         .env("TIDYFOLD_APP", crate::PROGRAM);
