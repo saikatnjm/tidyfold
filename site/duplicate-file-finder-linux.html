@@ -26,9 +26,9 @@
 <script src="/visits.js" defer></script>
 <script src="/motion.js" defer></script>
 <script src="/download.js" defer></script>
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "How to find duplicate files on Linux", "description": "Find duplicate files on Linux Mint or Ubuntu: a graphical way that keeps one copy and uses the Trash, plus the fdupes commands and when to use them.", "url": "https://tidyfold.pages.dev/duplicate-file-finder-linux", "dateModified": "2026-12-24", "inLanguage": "en"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "How to find duplicate files on Linux", "description": "Find duplicate files on Linux Mint or Ubuntu: a graphical way that keeps one copy and uses the Trash, plus the fdupes commands and when to use them.", "url": "https://tidyfold.pages.dev/duplicate-file-finder-linux", "dateModified": "2026-12-29", "inLanguage": "en"}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Tidyfold", "item": "https://tidyfold.pages.dev/"}, {"@type": "ListItem", "position": 2, "name": "Guides and blog", "item": "https://tidyfold.pages.dev/blog/"}, {"@type": "ListItem", "position": 3, "name": "Linux duplicates", "item": "https://tidyfold.pages.dev/duplicate-file-finder-linux"}]}</script>
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Is there a GUI to find duplicate files on Linux Mint?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Tidyfold, Czkawka (and its newer interface, Krokiet) and dupeGuru all have graphical windows. Tidyfold finds exact copies only."}}, {"@type": "Question", "name": "Does fdupes move files to the Trash?", "acceptedAnswer": {"@type": "Answer", "text": "No. With -d it deletes the files you don't choose to keep, so list first and back up anything important."}}, {"@type": "Question", "name": "Can Tidyfold replace FSlint for duplicates?", "acceptedAnswer": {"@type": "Answer", "text": "For exact duplicate files in your home folder, yes. It does not do FSlint's other jobs, such as checking bad symlinks or package leftovers."}}]}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Is there a GUI to find duplicate files on Linux Mint?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Tidyfold, Czkawka (and its newer interface, Krokiet) and dupeGuru all have graphical windows. Tidyfold lists exact copies on its Clean screen, and look-alike photos in its optional Photos screen."}}, {"@type": "Question", "name": "Does fdupes move files to the Trash?", "acceptedAnswer": {"@type": "Answer", "text": "No. With -d it deletes the files you don't choose to keep, so list first and back up anything important."}}, {"@type": "Question", "name": "Can Tidyfold replace FSlint for duplicates?", "acceptedAnswer": {"@type": "Answer", "text": "For exact duplicate files in your home folder, yes. It does not do FSlint's other jobs, such as finding package leftovers. The Clean screen does list broken links in your home folder."}}]}</script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -66,7 +66,7 @@
 <h2>The graphical way with Tidyfold</h2>
 <p>Tidyfold is a free, open-source file manager with a Clean screen. Open <strong>Clean</strong> and expand <strong>Duplicate files</strong>.</p>
 <ol>
-<li>Files are compared byte for byte, so two photos that only look alike are not matched.</li>
+<li>Files are compared byte for byte, so two photos that only look alike are not matched here. The optional Photos screen has <b>Find look-alikes</b> for that.</li>
 <li>One copy in each set is marked to keep. It prefers a name without "copy" or "(1)", then a file outside Downloads, Desktop or backup folders, then the oldest.</li>
 <li>Click any row to preview it, or press <strong>Keep this</strong> to keep a different copy.</li>
 <li>Press <strong>Move to Trash</strong>. You can undo it.</li>
@@ -78,7 +78,7 @@
 <li>It looks only inside your home folder, not other drives or the whole system.</li>
 <li>Duplicate search ignores files under 100 KB.</li>
 <li>Hidden folders, <code>snap</code>, <code>node_modules</code> and a few other system or build folders are skipped. Copies inside code projects and app data are not suggested.</li>
-<li>It does not find similar pictures or similar videos.</li>
+<li>It does not find similar videos.</li>
 </ul>
 <h2>Which tool should you pick?</h2>
 <div class="scroll" tabindex="0" role="region" aria-label="Linux duplicate finders compared by job"><table>
@@ -96,13 +96,13 @@
 <li>Open a couple of the kept copies before emptying the Trash.</li>
 </ul>
 <h2>If the disk is still full</h2>
-<p>Duplicates are often only part of the story. Sort your folders by size to see where the space went, look for old installers and disk images in Downloads, and remember that package caches and system logs are a separate job that Tidyfold does not do.</p>
+<p>Duplicates are often only part of the story. Sort your folders by size to see where the space went, look for old installers and disk images in Downloads, and check App caches on the Clean screen. The system's own package cache and logs need administrator rights, and Tidyfold does not touch them.</p>
 <h2>Installing Tidyfold</h2>
 <p>There is a <code>.deb</code> for Ubuntu, Debian, Mint and Pop!_OS, and a <code>.tar.gz</code> for other 64-bit Intel or AMD distributions. Tidyfold is at version 0.2 and its builds are not signed. The <a href="/install#linux">Linux install steps</a> also explain how to check your download against the published SHA256SUMS.</p>
 <h2>Questions</h2>
-<details><summary>Is there a GUI to find duplicate files on Linux Mint?</summary><p>Yes. Tidyfold, Czkawka (and its newer interface, Krokiet) and dupeGuru all have graphical windows. Tidyfold finds exact copies only.</p></details>
+<details><summary>Is there a GUI to find duplicate files on Linux Mint?</summary><p>Yes. Tidyfold, Czkawka (and its newer interface, Krokiet) and dupeGuru all have graphical windows. Tidyfold lists exact copies on its Clean screen, and look-alike photos in its optional Photos screen.</p></details>
 <details><summary>Does fdupes move files to the Trash?</summary><p>No. With -d it deletes the files you don&#x27;t choose to keep, so list first and back up anything important.</p></details>
-<details><summary>Can Tidyfold replace FSlint for duplicates?</summary><p>For exact duplicate files in your home folder, yes. It does not do FSlint&#x27;s other jobs, such as checking bad symlinks or package leftovers.</p></details>
+<details><summary>Can Tidyfold replace FSlint for duplicates?</summary><p>For exact duplicate files in your home folder, yes. It does not do FSlint&#x27;s other jobs, such as finding package leftovers. The Clean screen does list broken links in your home folder.</p></details>
 <h2>Read next</h2>
 <ul class="more"><li><a href="/blog/is-it-safe-to-delete-duplicate-files">Which duplicate copies are safe to delete</a></li><li><a href="/blog/linux-disk-full-without-terminal">Free a full Linux disk without the terminal</a></li><li><a href="/delete-empty-folders">Delete empty folders</a></li></ul>
 <div class="cta">

@@ -30,7 +30,9 @@
 ## Tidyfold
 
 - Page: https://tidyfold.pages.dev/
-- What it does: browse files, see folder sizes, find duplicates, large files and screenshots, preview without opening, rename many files at once.
+- What it does: browse files in tabs, see folder sizes and a space map, find duplicates, large files, old screenshots, app caches and leftover installers, preview without opening, rename many files at once, zip and unzip.
+- Optional, off until turned on: Photos (by month, with look-alikes), Movies, and an MCP server so AI apps can search and, with permission, organise files. An encrypted Safe folder is built in.
+- Not in it: split view, registry cleaning, PDF and video previews on Windows.
 - Comparisons: https://tidyfold.pages.dev/compare
 
 ## More

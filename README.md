@@ -41,7 +41,7 @@ app isn't code-signed yet): [tidyfold.pages.dev/install](https://tidyfold.pages.
 **Updates:** when a new version is out, Tidyfold shows **Update now** at the top of the window.
 It downloads the new version, checks it against the release's SHA256SUMS, installs it, and offers
 to restart. It looks once a day by asking GitHub for the latest version number; it sends nothing
-about your files, and you can turn it off in About (F1).
+about your files, and you can turn it off in Settings.
 
 ## What it does today
 
@@ -80,7 +80,7 @@ about your files, and you can turn it off in About (F1).
   freedesktop Trash on Linux, the Trash on macOS, the Recycle Bin on Windows), so you can also
   restore files from your usual file manager. On Linux, **Trash** in the sidebar lists what's
   there, with Restore and Delete forever (always asked first); elsewhere it opens the system's own.
-- **Clean:** what's taking up space, in five lists you review with checkboxes:
+- **Clean:** what's taking up space, in lists you review with checkboxes:
   - **Duplicate files**, checked byte for byte. One copy is always kept: Tidyfold guesses the
     original (a plain name over "copy" or "(1)", Pictures over Downloads, then the oldest), and
     "Keep this" picks another.
@@ -89,12 +89,16 @@ about your files, and you can turn it off in About (F1).
   - **Old screenshots** older than 30 days.
   - **Empty folders** with nothing inside, untouched for 30 days (never your top-level
     folders like Desktop or Documents).
+  - **App caches** that apps make again by themselves, each with what it is.
+  - **Leftover installers** of apps you already have, and **broken shortcuts**.
 
   Only the extra copies of exact duplicates are ticked for you. Everything else is your choice,
   and it all goes to the Trash with Undo. Clean leaves alone what you can't delete and the
   duplicates inside code projects and app data.
 - **What's taking up space:** a map of a drive, folder by folder, from the Clean screen.
 - **Tabs, a command palette** (Ctrl+K), and **zip and tar**: compress and extract from the menu.
+- **Photos** (optional, off until you turn it on in Settings): your photos by the month they were
+  taken, a viewer with fixes that never touch the original, slideshows, and look-alikes.
 - **Movies** (optional, off until you turn it on in Settings): plays videos from this computer and
   from FTP or web media servers you add. All their films and series become one searchable list with
   posters, and if one copy won't play, the next one does. It loads up to 250 MB ahead, sorts by

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Delete duplicate photos on Windows 11 for free</title>
-<meta name="description" content="Delete duplicate photos on Windows 11 for free: list exact copies with PowerShell or review them with thumbnails in Tidyfold. Look-alikes not included.">
+<meta name="description" content="Delete duplicate photos on Windows 11 for free: list exact copies with PowerShell or review them with thumbnails in Tidyfold. Then find look-alikes too.">
 <meta name="robots" content="index, follow, max-image-preview:large">
 <meta name="theme-color" content="#f5f6f2" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#1a1c18" media="(prefers-color-scheme: dark)">
@@ -13,11 +13,11 @@
 <meta property="og:site_name" content="Tidyfold">
 <meta property="og:url" content="https://tidyfold.pages.dev/find-duplicate-photos-windows">
 <meta property="og:title" content="Delete duplicate photos on Windows 11 for free">
-<meta property="og:description" content="Delete duplicate photos on Windows 11 for free: list exact copies with PowerShell or review them with thumbnails in Tidyfold. Look-alikes not included.">
+<meta property="og:description" content="Delete duplicate photos on Windows 11 for free: list exact copies with PowerShell or review them with thumbnails in Tidyfold. Then find look-alikes too.">
 <meta property="og:image" content="https://tidyfold.pages.dev/og-image.png">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Delete duplicate photos on Windows 11 for free">
-<meta name="twitter:description" content="Delete duplicate photos on Windows 11 for free: list exact copies with PowerShell or review them with thumbnails in Tidyfold. Look-alikes not included.">
+<meta name="twitter:description" content="Delete duplicate photos on Windows 11 for free: list exact copies with PowerShell or review them with thumbnails in Tidyfold. Then find look-alikes too.">
 <meta name="twitter:image" content="https://tidyfold.pages.dev/og-image.png">
 <link rel="icon" type="image/svg+xml" href="/icon.svg">
 <script src="/theme.js"></script>
@@ -26,9 +26,9 @@
 <script src="/visits.js" defer></script>
 <script src="/motion.js" defer></script>
 <script src="/download.js" defer></script>
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "How to find duplicate photos on a Windows PC", "description": "Delete duplicate photos on Windows 11 for free: list exact copies with PowerShell or review them with thumbnails in Tidyfold. Look-alikes not included.", "url": "https://tidyfold.pages.dev/find-duplicate-photos-windows", "dateModified": "2026-12-24", "inLanguage": "en"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "How to find duplicate photos on a Windows PC", "description": "Delete duplicate photos on Windows 11 for free: list exact copies with PowerShell or review them with thumbnails in Tidyfold. Then find look-alikes too.", "url": "https://tidyfold.pages.dev/find-duplicate-photos-windows", "dateModified": "2026-12-29", "inLanguage": "en"}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Tidyfold", "item": "https://tidyfold.pages.dev/"}, {"@type": "ListItem", "position": 2, "name": "Guides and blog", "item": "https://tidyfold.pages.dev/blog/"}, {"@type": "ListItem", "position": 3, "name": "Duplicate photos", "item": "https://tidyfold.pages.dev/find-duplicate-photos-windows"}]}</script>
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Will this find resized or slightly edited photos?", "acceptedAnswer": {"@type": "Answer", "text": "No. PowerShell hashes and Tidyfold match exact copies only. Use a similar-image tool such as Czkawka or dupeGuru for look-alikes."}}, {"@type": "Question", "name": "Can it find duplicate videos too?", "acceptedAnswer": {"@type": "Answer", "text": "Yes, if the video files are byte-for-byte identical. A converted or trimmed copy will not match."}}, {"@type": "Question", "name": "Are deleted photos gone for good?", "acceptedAnswer": {"@type": "Answer", "text": "Tidyfold moves them to the Recycle Bin and offers Undo. They take space until the Recycle Bin is emptied."}}]}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Will this find resized or slightly edited photos?", "acceptedAnswer": {"@type": "Answer", "text": "Not with PowerShell or the Clean screen: both match exact copies only. For look-alikes, use Find look-alikes in the optional Photos screen of Tidyfold, or a tool such as Czkawka or dupeGuru."}}, {"@type": "Question", "name": "Can it find duplicate videos too?", "acceptedAnswer": {"@type": "Answer", "text": "Yes, if the video files are byte-for-byte identical. A converted or trimmed copy will not match."}}, {"@type": "Question", "name": "Are deleted photos gone for good?", "acceptedAnswer": {"@type": "Answer", "text": "Tidyfold moves them to the Recycle Bin and offers Undo. They take space until the Recycle Bin is emptied."}}]}</script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -52,7 +52,7 @@
 <div class="wrap narrow">
 <p class="crumb"><a href="/">Tidyfold</a> › <a href="/blog/">Guides and blog</a> › Duplicate photos</p>
 <h1>How to find duplicate photos on a Windows PC</h1>
-<p class="lead">You can list exact copies with PowerShell, or review them with thumbnails in a free app. Neither way here matches photos that only look alike.</p>
+<p class="lead">You can list exact copies with PowerShell, or review them with thumbnails in a free app. Photos that only look alike need a different search, covered further down.</p>
 <p>To delete duplicate photos on Windows 11 for free, first find files with identical contents, then keep one of each. The method below finds <strong>exact copies only</strong>. A resized picture, an edited one, or the same shot saved again by a chat app will not be matched.</p>
 <h2>List exact copies with PowerShell</h2>
 <p>Open Terminal or PowerShell from the Start menu and paste this. It reads your Pictures folder and subfolders, then prints groups of identical files. <strong>It deletes nothing.</strong></p>
@@ -78,7 +78,8 @@
 <li>Comparing OneDrive files that are online-only may cause Windows to download them.</li>
 <li>A photo used by another app's catalogue can be a "duplicate" that the app still expects to find. Check the folder column.</li>
 </ul>
-<h2>For similar photos, use a different tool</h2>
+<h2>For photos that only look alike</h2>
+<p>In Tidyfold, turn on <b>Photos</b> in Settings, open it in the sidebar and press <b>Find look-alikes</b>. It groups shots saved twice, resized or taken in a burst, and what goes to the Recycle Bin is your choice.</p>
 <p><a href="https://github.com/qarmin/czkawka">Czkawka (and its Krokiet interface)</a> can compare similar images and videos, and <a href="https://dupeguru.voltaicideas.net/">dupeGuru</a> has a fuzzy picture mode. Both are free. Similar is a judgement, so look at every match before removing it: a burst of three shots is not three copies of one photo.</p>
 <h2>Back up first</h2>
 <p>Copy irreplaceable pictures to another drive before a big cleanup. After deleting, open a few albums and make sure all is well, and only then empty the Recycle Bin.</p>
@@ -86,7 +87,7 @@
 <h2>Getting Tidyfold</h2>
 <p>The <a href="/install#windows">Windows build</a> is a portable <code>.exe</code> for 64-bit Windows 10 and 11. It is version 0.2 and not code-signed, so SmartScreen may say "Windows protected your PC". Choose <strong>More info</strong>, then <strong>Run anyway</strong>, only if you downloaded it from the official page and are comfortable doing so.</p>
 <h2>Questions</h2>
-<details><summary>Will this find resized or slightly edited photos?</summary><p>No. PowerShell hashes and Tidyfold match exact copies only. Use a similar-image tool such as Czkawka or dupeGuru for look-alikes.</p></details>
+<details><summary>Will this find resized or slightly edited photos?</summary><p>Not with PowerShell or the Clean screen: both match exact copies only. For look-alikes, use Find look-alikes in the optional Photos screen of Tidyfold, or a tool such as Czkawka or dupeGuru.</p></details>
 <details><summary>Can it find duplicate videos too?</summary><p>Yes, if the video files are byte-for-byte identical. A converted or trimmed copy will not match.</p></details>
 <details><summary>Are deleted photos gone for good?</summary><p>Tidyfold moves them to the Recycle Bin and offers Undo. They take space until the Recycle Bin is emptied.</p></details>
 <h2>Read next</h2>
