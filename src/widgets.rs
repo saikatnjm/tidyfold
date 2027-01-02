@@ -145,13 +145,13 @@ pub fn segmented<T: PartialEq + Copy>(ui: &mut egui::Ui, p: &Pal, salt: &str, va
     let widths: Vec<f32> = galleys.iter().map(|g| (g.size().x + 26.0).max(54.0)).collect();
     let (r, _) = ui.allocate_exact_size(vec2(widths.iter().sum::<f32>() + 4.0, 30.0), Sense::hover());
     let dark = ui.visuals().dark_mode;
-    ui.painter().rect_filled(r, CornerRadius::same(8), if dark { Color32::from_gray(38) } else { p.hover });
+    ui.painter().rect_filled(r, CornerRadius::same(8), if dark { p.panel } else { p.hover });
     // The chosen button's chip slides over to a new choice.
     if let Some(i) = choices.iter().position(|(v, _)| v == value) {
         let slide = |what: &str, to: f32| ui.ctx().animate_value_with_time(egui::Id::unique((salt, what)), to, theme::anim(0.16));
         let (off, w) = (slide("x", widths[..i].iter().sum()), slide("w", widths[i]));
         let chip = Rect::from_min_size(pos2(r.left() + 2.0 + off, r.top() + 2.0), vec2(w, 26.0));
-        let fill = if dark { Color32::from_rgb(0x4a, 0x50, 0x42) } else { Color32::WHITE };
+        let fill = if dark { p.card } else { Color32::WHITE };
         let shade = Color32::from_black_alpha(if dark { 60 } else { 22 });
         ui.painter().rect_filled(chip.translate(vec2(0.0, 0.8)), CornerRadius::same(6), shade);
         ui.painter().rect_filled(chip, CornerRadius::same(6), fill);
@@ -204,12 +204,12 @@ pub fn theme_tile(ui: &mut egui::Ui, p: &Pal, look: crate::settings::Look, name:
     };
     let painter = ui.painter();
     match look {
-        Look::Light => mini(painter, &theme::LIGHT),
-        Look::Dark => mini(painter, &theme::DARK),
+        Look::Light => mini(painter, &theme::pal_for(false)),
+        Look::Dark => mini(painter, &theme::pal_for(true)),
         Look::System => {
             let half = pic.center().x;
-            mini(&painter.with_clip_rect(Rect::from_min_max(pic.min, pos2(half, pic.bottom()))), &theme::LIGHT);
-            mini(&painter.with_clip_rect(Rect::from_min_max(pos2(half, pic.top()), pic.max)), &theme::DARK);
+            mini(&painter.with_clip_rect(Rect::from_min_max(pic.min, pos2(half, pic.bottom()))), &theme::pal_for(false));
+            mini(&painter.with_clip_rect(Rect::from_min_max(pos2(half, pic.top()), pic.max)), &theme::pal_for(true));
         }
     }
     let ring = if chosen {

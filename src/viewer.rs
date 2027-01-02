@@ -249,7 +249,7 @@ impl Viewer {
 
     pub fn ui(&mut self, ui: &mut egui::Ui) -> Option<Ask> {
         let ctx = ui.ctx().clone();
-        let p = theme::DARK;
+        let p = theme::pal_for(true);
         ui.style_mut().visuals = theme::visuals(p, true);
         let whole = ui.max_rect();
         let time = ctx.input(|i| i.time);

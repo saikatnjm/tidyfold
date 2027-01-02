@@ -1132,7 +1132,7 @@ mod tests {
                 news.changed |= n.changed;
                 news.say = n.say.or(news.say.take());
                 news.open = n.open.or(news.open.take());
-                v.ui(ui, &crate::theme::LIGHT, "");
+                v.ui(ui, &crate::theme::pal_for(false), "");
             });
             out.textures_delta.clear();
             if v.settled() {

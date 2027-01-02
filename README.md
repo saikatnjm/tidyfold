@@ -117,8 +117,9 @@ about your files, and you can turn it off in Settings.
   password**: you get a recovery key once, so keep it. It can't erase traces an SSD or a backup
   kept of the original, and it hasn't had an outside security review yet. To lock whole apps
   behind a PIN, see [Lockdot](https://saikatnjm.github.io/Lockdot/), a separate free app.
-- **Settings** (the sliders button, or Ctrl+,): theme (System, Light, Dark), text size,
-  animations, start in Home or the last folder, grid or list, thumbnails, preview panel, hidden
+- **Settings** (the sliders button, or Ctrl+,): theme (System, Light, Dark), palette
+  (Blue, Ubuntu, FolderFox, Moss), text size, animations, start in Home or the last folder,
+  grid or list, thumbnails, preview panel, hidden
   files, what Clean counts as large or old, and update checks. All kept in a plain text file you
   can open from there.
 - **Default apps:** choose in Settings which app opens videos, folders, pictures, music, PDF and text on
