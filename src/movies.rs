@@ -194,6 +194,9 @@ impl Movies {
 
     fn apply(&mut self, ctx: &egui::Context) {
         let p = &self.settings.prefs;
+        if theme::set_palette(p.palette) {
+            theme::apply(ctx);
+        }
         if std::env::var_os("TIDYFOLD_THEME").is_none() {
             let look = match p.look {
                 Look::System => egui::ThemePreference::System,

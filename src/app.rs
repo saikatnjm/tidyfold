@@ -458,6 +458,7 @@ pub struct App {
 impl App {
     pub fn new(cc: &eframe::CreationContext) -> Self {
         let _ = WINDOW.set(cc.egui_ctx.clone());
+        cc.egui_ctx.options_mut(|o| o.theme_preference = egui::ThemePreference::System);
         theme::apply(&cc.egui_ctx);
         match std::env::var("TIDYFOLD_THEME").ok().as_deref() {
             Some("light") => cc.egui_ctx.options_mut(|o| o.theme_preference = egui::ThemePreference::Light),
@@ -3741,6 +3742,10 @@ impl App {
     /// Puts the Settings choices into effect: theme, text size, motion, thumbnails, Clean.
     fn apply_prefs(&mut self, ctx: &egui::Context) {
         use crate::settings::Look;
+        // A new palette re-colours both themes.
+        if theme::set_palette(self.prefs.palette) {
+            theme::apply(ctx);
+        }
         // Screenshots pick their theme with TIDYFOLD_THEME.
         if std::env::var_os("TIDYFOLD_THEME").is_none() {
             let look = match self.prefs.look {
@@ -3770,6 +3775,7 @@ impl App {
             return;
         }
         use crate::settings::Look;
+        use crate::theme::Palette as Colors;
         let before = (self.prefs.clone(), self.show_hidden);
         let mut close = ctx.input(|i| i.key_pressed(Key::Escape));
         let (mut about, mut hood) = (false, false);
@@ -3891,6 +3897,11 @@ impl App {
                                         self.prefs.look = look;
                                     }
                                 }
+                            });
+                            ui.add_space(12.0);
+                            row(ui, p, false, "Palette", "The colours; Theme sets light or dark", |ui| {
+                                let choices: Vec<_> = Colors::ALL.iter().map(|palette| (*palette, palette.name())).collect();
+                                segmented(ui, p, "palette", &mut self.prefs.palette, &choices);
                             });
                             ui.add_space(12.0);
                             row(ui, p, false, "Text size", "Makes everything bigger or smaller", |ui| {

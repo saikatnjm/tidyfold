@@ -3,6 +3,7 @@
 //! `~/.config/tidyfold/settings.conf` (or `$XDG_CONFIG_HOME`), `~/Library/Application Support/
 //! Tidyfold/settings.conf`, or `%APPDATA%\Tidyfold\settings.conf`.
 use crate::fsops::Sort;
+use crate::theme::Palette;
 use std::path::PathBuf;
 
 #[derive(Clone, PartialEq, Debug)]
@@ -43,6 +44,8 @@ pub enum Look {
 #[derive(Clone, PartialEq, Debug)]
 pub struct Prefs {
     pub look: Look,
+    /// The colours, independent of light and dark.
+    pub palette: Palette,
     /// 0 small, 1 normal, 2 large.
     pub text_size: u8,
     pub animations: bool,
@@ -86,6 +89,7 @@ impl Default for Prefs {
     fn default() -> Self {
         Prefs {
             look: Look::System,
+            palette: Palette::default(),
             text_size: 1,
             animations: true,
             start_last: false,
@@ -199,6 +203,7 @@ impl Settings {
                         _ => Look::System,
                     }
                 }
+                "palette" => s.prefs.palette = Palette::parse(v),
                 "text_size" => {
                     s.prefs.text_size = match v {
                         "small" => 0,
@@ -262,6 +267,7 @@ impl Settings {
                 Look::Dark => "dark",
             }
         );
+        out += &format!("palette = {}\n", p.palette.key());
         out += &format!("text_size = {}\n", ["small", "normal", "large"][p.text_size.min(2) as usize]);
         out += &format!("animations = {}\n", p.animations);
         out += &format!("start_in = {}\n", if p.start_last { "last" } else { "home" });
@@ -404,6 +410,7 @@ mod tests {
             window: Some((1400, 900)),
             prefs: Prefs {
                 look: Look::Dark,
+                palette: Palette::Ubuntu,
                 text_size: 2,
                 animations: false,
                 start_last: true,
@@ -430,5 +437,16 @@ mod tests {
         assert_eq!(Settings::parse(&s.to_text()), s);
         let odd = Settings::parse("nonsense\nsort = sideways\n# view = list\nfavorite =\n");
         assert_eq!(odd, Settings::default());
+    }
+
+    #[test]
+    fn palettes_parse_with_blue_as_the_fallback() {
+        assert_eq!(Settings::default().prefs.palette, Palette::Blue);
+        for palette in Palette::ALL {
+            let text = format!("palette = {}\n", palette.key());
+            assert_eq!(Settings::parse(&text).prefs.palette, palette);
+            assert_eq!(Palette::parse(&palette.key().to_uppercase()), palette);
+        }
+        assert_eq!(Settings::parse("palette = chartreuse\n").prefs.palette, Palette::Blue);
     }
 }
